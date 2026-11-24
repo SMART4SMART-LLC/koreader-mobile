@@ -81,7 +81,33 @@ class DictEntry {
     }
     return out.where((s) => s.isNotEmpty).join('\n');
   }
+
+  /// The article as HTML, or null when no part of it is HTML. Parts of
+  /// other text types are added as plain paragraphs.
+  String? get html {
+    if (!parts.any((p) => p.type == 'h' && p.text != null)) return null;
+    final out = StringBuffer();
+    for (final p in parts) {
+      final t = p.text;
+      if (t == null) continue;
+      switch (p.type) {
+        case 'h':
+          out.write(t);
+        case 't':
+          out.write('<p>[${escapeHtml(t)}]</p>');
+        case 'g':
+        case 'x':
+        case 'k':
+          out.write('<p>${escapeHtml(markupToText(t)).replaceAll('\n', '<br>')}</p>');
+        default:
+          out.write('<p>${escapeHtml(t.trim()).replaceAll('\n', '<br>')}</p>');
+      }
+    }
+    return out.toString();
+  }
 }
+
+String escapeHtml(String s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
 /// Text from HTML, Pango or XDXF markup (enough for a dictionary popup).
 String markupToText(String s) => s

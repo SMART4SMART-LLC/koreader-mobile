@@ -2,6 +2,7 @@
 import 'dart:io';
 
 import 'package:device_info_plus/device_info_plus.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
@@ -87,7 +88,14 @@ class AppServices {
       coversDir: '${support.path}/covers',
       internalBooksDir: booksDir,
     );
-    final dictionaries = await DictionaryService.create(db);
+    final dictionaries = await DictionaryService.create(
+      db,
+      downloadsDir: '${support.path}/dictionaries',
+      tempDir: (await getTemporaryDirectory()).path,
+      savedCatalog: File('${support.path}/dict_catalog.json'),
+      loadBundledCatalog: () => rootBundle.loadString('assets/dict_catalog.json'),
+    );
+    await excludeFromBackup('${support.path}/dictionaries');
     final info = await PackageInfo.fromPlatform();
     final lastBook = LastOpenBook(db);
     final resumeBook = await lastBook.take();
@@ -130,6 +138,19 @@ class AppServices {
   Future<void> updateSettings(ReaderSettings value) async {
     settings.value = value;
     await db.writePref(_settingsKey, value.encode());
+  }
+}
+
+/// Keeps [folder] out of the device backup (iOS). Downloaded dictionaries
+/// can be downloaded again, so they do not belong in a backup. Other
+/// platforms: no effect.
+Future<void> excludeFromBackup(String folder) async {
+  if (!Platform.isIOS) return;
+  try {
+    await Directory(folder).create(recursive: true);
+    await const MethodChannel('epub_reader/storage').invokeMethod<void>('excludeFromBackup', folder);
+  } catch (_) {
+    // The folder stays in the backup. The app works the same.
   }
 }
 

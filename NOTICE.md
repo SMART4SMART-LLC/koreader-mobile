@@ -15,7 +15,7 @@ Code and design:
 
 | Part | Use in the app | License | Source |
 |---|---|---|---|
-| KOReader | Rules and logic ported to Dart and C++ (reading position, kosync, partial MD5 book key, style tweaks, default OPDS catalogs), XPointer test data | AGPL-3.0 | https://github.com/koreader/koreader |
+| KOReader | Rules and logic ported to Dart and C++ (reading position, kosync, partial MD5 book key, style tweaks, default OPDS catalogs, the steps of the dictionary download), the list of dictionaries that can be downloaded (`app/assets/dict_catalog.json`), XPointer test data | AGPL-3.0 | https://github.com/koreader/koreader |
 | koreader-base | Build system for the engine. `native/ios/koreader-base-ios.patch` changes it. `cre.cpp` is the model for `native/src/cre_ffi.cpp`. | AGPL-3.0; `cre.cpp`: GPL-3.0-or-later | https://github.com/koreader/koreader-base, commit b153a4a252f6e4295af7a569bcfdd59ffa688fa6 |
 | Koodo Reader | Layout of the library and the reader, theme colors | AGPL-3.0 | https://github.com/koodo-reader/koodo-reader |
 

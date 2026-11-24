@@ -1,9 +1,13 @@
 // Dictionary lookup sheet and dictionary settings.
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../app_services.dart';
 import '../library/folders_screen.dart';
+import 'dict_download_screens.dart';
 import 'dictionary_service.dart';
+import 'html_article.dart';
 import 'stardict.dart';
 
 Future<void> showDictionary(BuildContext context, String word) {
@@ -34,6 +38,9 @@ class _DictionarySheetState extends State<_DictionarySheet> {
   late final _query = TextEditingController(text: lookupVariants(widget.word).firstOrNull ?? widget.word.trim());
   Future<List<DictResult>>? _results;
 
+  /// The words before the entry links that the user followed.
+  final List<String> _back = [];
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -48,6 +55,28 @@ class _DictionarySheetState extends State<_DictionarySheet> {
 
   Future<List<DictResult>> _lookup() => ServicesScope.of(context).dictionaries.lookup(_query.text);
 
+  /// A link to another entry: looks the word up in this panel.
+  void _follow(String word) {
+    setState(() {
+      _back.add(_query.text);
+      _query.text = word;
+      _results = _lookup();
+    });
+    if (widget.scroll.hasClients) widget.scroll.jumpTo(0);
+  }
+
+  void _goBack() {
+    if (_back.isEmpty) return;
+    setState(() {
+      _query.text = _back.removeLast();
+      _results = _lookup();
+    });
+  }
+
+  void _showAddress(String href) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('Link to $href')));
+  }
+
   @override
   Widget build(BuildContext context) {
     final service = ServicesScope.of(context).dictionaries;
@@ -60,7 +89,9 @@ class _DictionarySheetState extends State<_DictionarySheet> {
             controller: _query,
             textInputAction: TextInputAction.search,
             decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search),
+              prefixIcon: _back.isEmpty
+                  ? const Icon(Icons.search)
+                  : IconButton(icon: const Icon(Icons.arrow_back), tooltip: 'Back', onPressed: _goBack),
               suffixIcon: IconButton(
                 icon: const Icon(Icons.settings_outlined),
                 tooltip: 'Dictionaries',
@@ -68,7 +99,10 @@ class _DictionarySheetState extends State<_DictionarySheet> {
                     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DictionariesScreen())),
               ),
             ),
-            onSubmitted: (_) => setState(() => _results = _lookup()),
+            onSubmitted: (_) => setState(() {
+              _back.clear();
+              _results = _lookup();
+            }),
           ),
         ),
         Expanded(
@@ -87,34 +121,64 @@ class _DictionarySheetState extends State<_DictionarySheet> {
                   children: [
                     Text(
                       none
-                          ? 'No dictionaries.\n\nPut StarDict dictionaries (.ifo, .idx, .dict or .dict.dz files) in a '
-                                'folder on the device, then add that folder in Dictionaries (the settings button above).'
+                          ? 'No dictionaries.\n\nDownload a dictionary, or put StarDict dictionaries (.ifo, .idx, '
+                                '.dict or .dict.dz files) in a folder on the device and add that folder in '
+                                'Dictionaries (the settings button above).'
                           : 'No entry for "${_query.text.trim()}".',
                     ),
+                    if (none && service.catalog != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: FilledButton.tonalIcon(
+                            icon: const Icon(Icons.download),
+                            label: const Text('Download dictionaries'),
+                            onPressed: () =>
+                                Navigator.of(context)
+                                    .push(MaterialPageRoute<void>(builder: (_) => const DictDownloadScreen())),
+                          ),
+                        ),
+                      ),
                   ],
                 );
               }
-              return ListView.separated(
-                controller: widget.scroll,
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                itemCount: list.length,
-                separatorBuilder: (_, _) => const Divider(height: 24),
-                itemBuilder: (context, i) {
-                  final r = list[i];
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        r.dictionary,
-                        style: text.labelMedium?.copyWith(color: Theme.of(context).colorScheme.primary),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(r.word, style: text.titleMedium),
-                      const SizedBox(height: 4),
-                      SelectableText(r.text),
-                    ],
-                  );
-                },
+              // One selection area for all results: the text of formatted
+              // articles and of plain articles can be selected.
+              return SelectionArea(
+                child: ListView.separated(
+                  controller: widget.scroll,
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                  itemCount: list.length,
+                  separatorBuilder: (_, _) => const Divider(height: 24),
+                  itemBuilder: (context, i) {
+                    final r = list[i];
+                    final html = r.html;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          r.dictionary,
+                          style: text.labelMedium?.copyWith(color: Theme.of(context).colorScheme.primary),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(r.word, style: text.titleMedium),
+                        const SizedBox(height: 4),
+                        if (html != null && html.length <= kMaxHtmlArticleChars)
+                          HtmlArticle(
+                            html: html,
+                            fallbackText: r.text,
+                            css: r.css,
+                            resDir: r.resDir,
+                            onEntryLink: _follow,
+                            onOtherLink: _showAddress,
+                          )
+                        else
+                          Text(r.text),
+                      ],
+                    );
+                  },
+                ),
               );
             },
           ),
@@ -140,6 +204,30 @@ class _DictionariesScreenState extends State<DictionariesScreen> {
     if (mounted) setState(() => _refreshing = false);
   }
 
+  Future<void> _delete(StarDictInfo d) async {
+    final service = ServicesScope.of(context).dictionaries;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete dictionary'),
+        content: Text('"${d.name}" will be removed from the device. You can download it again.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (go != true) return;
+    try {
+      await service.deleteDownloaded(d);
+    } on FileSystemException {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('The dictionary could not be deleted.')));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final service = ServicesScope.of(context).dictionaries;
@@ -162,6 +250,18 @@ class _DictionariesScreenState extends State<DictionariesScreen> {
           ),
           body: CustomScrollView(
             slivers: [
+              if (service.catalog != null)
+                SliverToBoxAdapter(
+                  child: ListTile(
+                    leading: const Icon(Icons.download),
+                    title: const Text('Download dictionaries'),
+                    subtitle: const Text('Dictionaries from the KOReader list, sorted by language.'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () =>
+                        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DictDownloadScreen())),
+                  ),
+                ),
+              if (service.catalog != null) const SliverToBoxAdapter(child: Divider()),
               const SliverToBoxAdapter(
                 child: ListTile(
                   title: Text('Folders'),
@@ -209,22 +309,37 @@ class _DictionariesScreenState extends State<DictionariesScreen> {
                   final item = list.removeAt(from);
                   list.insert(to, item);
                   service.dictionaries.value = list;
-                  service.updateSettings(s.copyWith(order: [for (final d in list) d.ifoPath]));
+                  service.updateSettings(s.copyWith(order: [for (final d in list) service.keyOf(d)]));
                 },
                 itemBuilder: (context, i) {
                   final d = dicts[i];
+                  final key = service.keyOf(d);
+                  final downloaded = service.isDownloaded(d);
                   return Material(
                     key: ValueKey(d.ifoPath),
-                    child: SwitchListTile.adaptive(
-                      secondary: ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
+                    child: ListTile(
+                      leading: ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
                       title: Text(d.name),
-                      subtitle: Text('${d.wordCount} words'),
-                      value: !s.disabled.contains(d.ifoPath),
-                      onChanged: (on) {
-                        final disabled = {...s.disabled};
-                        on ? disabled.remove(d.ifoPath) : disabled.add(d.ifoPath);
-                        service.updateSettings(s.copyWith(disabled: disabled));
-                      },
+                      subtitle: Text(downloaded ? '${d.wordCount} words, downloaded' : '${d.wordCount} words'),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (downloaded)
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline),
+                              tooltip: 'Delete',
+                              onPressed: () => _delete(d),
+                            ),
+                          Switch.adaptive(
+                            value: !s.disabled.contains(key),
+                            onChanged: (on) {
+                              final disabled = {...s.disabled};
+                              on ? disabled.remove(key) : disabled.add(key);
+                              service.updateSettings(s.copyWith(disabled: disabled));
+                            },
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 },

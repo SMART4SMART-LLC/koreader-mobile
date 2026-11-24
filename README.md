@@ -63,6 +63,53 @@ forced page break from the page-break styles of the elements at the page start.
 NOTE: These functions are in version 7 of the C interface. The app does not start with an engine
 library of another version, so build the Android and the iOS library again after an update.
 
+## Dictionaries
+
+The app reads StarDict dictionaries (`.ifo`, `.idx`, `.dict` or `.dict.dz`, `.syn`). A dictionary
+comes from a folder that the user adds, or from a download in the app.
+
+Download (Dictionaries screen, "Download dictionaries"):
+
+- The list is the one that KOReader uses: `frontend/ui/data/dictionaries.lua` in the KOReader
+  repository, and the list files that it names. The app reads it from GitHub when the screen
+  opens. When that is not possible, it uses the list from the last good read, and then the list in
+  the app (`app/assets/dict_catalog.json`). The screen tells which list it shows.
+- Make the list in the app again before a release, in `app/`:
+  `dart run tool/make_dict_catalog.dart [path to the KOReader source]`
+- The steps are those of KOReader: language, dictionary, a box with languages, entries and
+  license, the size from the server, the download, the extraction. The download can be stopped.
+- Archives: `.tar.zst`, `.tar.gz`, `.tar.bz2` and `.zip`. The type comes from the first bytes of
+  the file.
+- A dictionary goes to its own folder in the private `dictionaries` folder of the app. The folder
+  name is the dictionary name with the language pair (and the archive name for the few dictionaries
+  that share both). A new download replaces the old copy only
+  after a good extraction. Entries with a path outside the folder are not written, links are
+  removed, and the extracted size is limited to 2 GB.
+- The Dictionaries screen has a Delete action for a downloaded dictionary.
+- The order and the on/off state of a downloaded dictionary are stored with a path relative to
+  the private folder, because the path of the app data changes on iOS with each install.
+- Network use: the download contacts GitHub for the list and the server of the dictionary for
+  the archive (GitHub, GitLab, download.wikdict.com, reader-dict.com and others; four entries use
+  plain HTTP). The app sends no user data.
+
+NOTE: On iOS the private folder is kept out of the device backup (`AppDelegate.swift`), because the
+dictionaries can be downloaded again.
+
+Articles in HTML are shown with their formatting (`app/lib/dict/html_article.dart`):
+
+- Text styles, headings, lists, definition lists, quotes, simple tables, and images from the
+  `res` folder of the dictionary. Images from the network are not loaded.
+- Styles come from the tag, from the style sheet of the dictionary (the `.css` file with the name
+  of the `.ifo` file) and from the `style` attribute. The style sheet reader
+  (`app/lib/dict/dict_css.dart`) knows tag and class selectors, alone and with an ancestor. It
+  skips all other rules.
+- A link to another entry (`bword://word`, or an address without a scheme) looks the word up in
+  the same panel, and a Back button returns. Other links show their address.
+- A text color that is hard to read on the page shows in the default text color. Text on its own
+  background color shows in black or white. This keeps articles readable in the dark theme.
+- Scripts, sound, video and formulas are not shown. An article larger than 500 KB, or one that
+  cannot be built, shows as plain text.
+
 ## Build
 
 ### Android
@@ -162,6 +209,11 @@ NOTE: The Xcode build stops with "file not found" for `libcre_ffi.a` until step 
   book sheet text, downloads the MOBI and the EPUB file, and opens the EPUB. It also reports whether
   the page from the server still has the markup error that the app corrects; when it no longer has
   it, `test/opds_repair_test.dart` with its saved pages is the proof of the correction.
+- `integration_test/dict_download_test.dart` uses the real dictionary servers (network access is
+  needed). It reads the list, downloads one small dictionary of each archive type, shows a
+  formatted article in the light and the dark theme, and deletes a dictionary.
+  `--dart-define=LARGE=true` also downloads the largest dictionary of the list (about 140 MB) and
+  prints the time and the memory use. `--dart-define=HOLD=5` keeps each state on screen.
 - On Android, an integration test removes the app from the device when it ends. Before each run,
   install the debug APK and allow file access, or the test cannot read the Download folder:
   `adb shell appops set com.smart4smart.koreader MANAGE_EXTERNAL_STORAGE allow`
