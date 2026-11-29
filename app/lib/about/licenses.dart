@@ -10,7 +10,7 @@ import 'package:flutter/services.dart';
 
 const String kAppName = 'KOReader Mobile';
 const String kCopyright = 'Copyright (C) 2026 Anatoli Arkhipenko';
-const String kSourceUrl = 'https://github.com/arkhipenko/epub-reader';
+const String kSourceUrl = 'https://github.com/SMART4SMART-LLC/epub-reader';
 
 /// The standard GNU AGPL notice for the app.
 const String kAppNotice =
