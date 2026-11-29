@@ -23,6 +23,9 @@ fun keyProperty(name: String): String =
     keyProperties?.getProperty(name)?.takeIf { it.isNotBlank() }
         ?: throw GradleException("${keyPropertiesFile.path}: '$name' is missing or empty.")
 
+// True for a release build (flutter build apk / appbundle run assembleRelease / bundleRelease).
+val isReleaseBuild = gradle.startParameter.taskNames.any { it.contains("Release") }
+
 android {
     namespace = "com.arkhipenko.epub_reader"
     compileSdk = flutter.compileSdkVersion
@@ -46,6 +49,18 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // Release builds contain only arm64-v8a, because git has the engine library
+        // (libcre_ffi.so) only for arm64-v8a. Without this filter, the bundle also has
+        // armeabi-v7a and x86_64, and Google Play offers the app to devices where the engine
+        // is missing and no book opens. Debug builds keep all ABIs, so the x86_64 emulator can
+        // run them. clear() is necessary: the Flutter plugin has already set its default ABIs here.
+        if (isReleaseBuild) {
+            ndk {
+                abiFilters.clear()
+                abiFilters.add("arm64-v8a")
+            }
+        }
     }
 
     signingConfigs {
@@ -69,7 +84,7 @@ android {
                 if (keyProperties != null) {
                     signingConfigs.getByName("release")
                 } else {
-                    if (gradle.startParameter.taskNames.any { it.contains("Release") }) {
+                    if (isReleaseBuild) {
                         logger.warn(
                             "WARNING: ${keyPropertiesFile.path} not found. This release build " +
                                 "uses the debug key. Google Play does not accept it.",

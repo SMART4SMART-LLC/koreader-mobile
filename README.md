@@ -161,6 +161,11 @@ NOTE: The files of step 3 that a release build needs are kept in git:
 then need no native build. The emulator library (`x86_64`) is not in git; run step 3 for emulator tests.
 After an engine change, run step 3 again and commit these files.
 
+NOTE: Release builds (`flutter build apk` and `flutter build appbundle`) contain only `arm64-v8a`, so
+Google Play offers the app only to 64-bit ARM devices. A release APK may not run on the `x86_64`
+emulator; use a debug build there. To add an ABI to releases, commit its engine library and add the
+ABI to `abiFilters` in `app/android/app/build.gradle.kts`.
+
 #### Release signing (Google Play)
 
 Google Play does not accept a build that has a debug signature. The app uses Play App Signing:
