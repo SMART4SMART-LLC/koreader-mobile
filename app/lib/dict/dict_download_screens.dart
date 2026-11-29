@@ -186,15 +186,23 @@ class _DictLanguageScreenState extends State<DictLanguageScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: SegmentedButton<DictFilter>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: DictFilter.all, label: Text('All')),
-                ButtonSegment(value: DictFilter.monolingual, label: Text('One language')),
-                ButtonSegment(value: DictFilter.bilingual, label: Text('Bilingual')),
+            // Chips, not a segmented button: they take the width of their
+            // text and wrap on a narrow screen.
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final (filter, label) in const [
+                  (DictFilter.all, 'All'),
+                  (DictFilter.monolingual, 'One language'),
+                  (DictFilter.bilingual, 'Bilingual'),
+                ])
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: _filter == filter,
+                    onSelected: (_) => setState(() => _filter = filter),
+                  ),
               ],
-              selected: {_filter},
-              onSelectionChanged: (s) => setState(() => _filter = s.first),
             ),
           ),
           Padding(

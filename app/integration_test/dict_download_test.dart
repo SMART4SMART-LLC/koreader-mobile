@@ -90,8 +90,15 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, language).first);
     await until(() => shows(find.text(zst.name)), 'the dictionaries of $language');
     expect(find.byIcon(Icons.download_done), findsNothing);
-    await tester.tap(find.text('Bilingual'));
+    await tester.tap(find.text('Bilingual'), warnIfMissed: false);
     await frames(0.5);
+    // The filter is on the screen and takes the tap (a narrow screen once
+    // laid it out past the right edge).
+    expect(
+      tester.getRect(find.text('Bilingual')).right,
+      lessThanOrEqualTo(tester.view.physicalSize.width / tester.view.devicePixelRatio),
+    );
+    expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Bilingual')).selected, isTrue);
     await tester.tap(find.text(zst.name));
     await until(() => shows(find.textContaining('License:')), 'the dictionary box');
     await look('dictionary box');
