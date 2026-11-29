@@ -43,7 +43,7 @@ class _FakeTree {
           for (final f in root.listSync(recursive: true).whereType<File>())
             if (suffixes.any((s) => f.path.toLowerCase().endsWith(s)))
               {
-                'location': '$_tree/${f.path.substring(root.path.length + 1)}',
+                'location': '$_tree/${f.path.substring(root.path.length + 1).replaceAll(r'\', '/')}',
                 'size': f.lengthSync(),
                 'modified': f.lastModifiedSync().millisecondsSinceEpoch,
               },
