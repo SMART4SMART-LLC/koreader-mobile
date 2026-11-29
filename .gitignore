@@ -9,11 +9,12 @@ claude-start
 # All folders that start with an underscore (reference sources, scratch work)
 _*/
 
-# Native build output and prebuilt engine libraries (made by native/build-android.sh and native/build-ios.sh)
+# Native build work folder. The engine files that a release build needs are kept in git, so that a
+# fresh clone and a CI build need no native build: jniLibs/arm64-v8a, ios/CreEngine/iphoneos and
+# assets/engine. The emulator and simulator libraries are not.
 native/out/
-app/android/app/src/main/jniLibs/
-app/ios/CreEngine/
-app/assets/engine/
+app/android/app/src/main/jniLibs/x86_64/
+app/ios/CreEngine/iphonesimulator/
 
 # Editors and OS files
 .vscode/

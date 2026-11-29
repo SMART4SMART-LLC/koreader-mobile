@@ -21,7 +21,7 @@
 #   KOREADER_BASE_DIR  use an existing koreader-base checkout instead of cloning
 #                      (the script applies the iOS patch to it)
 #
-# Output (not in git):
+# Output (the iphoneos library is kept in git; commit it after a build):
 #   app/ios/CreEngine/<sdk>/libcre_ffi.a   one object; only the cre_* symbols are global
 #   app/assets/engine/                     fonts, CSS and hyphenation patterns
 #

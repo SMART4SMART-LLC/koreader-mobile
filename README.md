@@ -156,7 +156,10 @@ for Android.
 
 NOTE: The first build takes about 10 to 20 minutes. It downloads and compiles about 20 libraries.
 
-NOTE: Steps 3 and 4 make files that are not in git. Run step 3 before the first Flutter build.
+NOTE: The files of step 3 that a release build needs are kept in git:
+`app/android/app/src/main/jniLibs/arm64-v8a/` and `app/assets/engine/`. A fresh clone and a CI build
+then need no native build. The emulator library (`x86_64`) is not in git; run step 3 for emulator tests.
+After an engine change, run step 3 again and commit these files.
 
 #### Release signing (Google Play)
 
@@ -207,7 +210,11 @@ The native library builds on macOS with Xcode. KOReader has no iOS target. The s
 The app links the engine statically (`app/ios/Flutter/CreEngine.xcconfig`). Dart finds the
 functions with `DynamicLibrary.process()`. The simulator build is for Apple silicon Macs only (arm64).
 
-NOTE: The Xcode build stops with "file not found" for `libcre_ffi.a` until step 2 is complete.
+NOTE: The files of step 2 that a release build needs are kept in git:
+`app/ios/CreEngine/iphoneos/libcre_ffi.a` and `app/assets/engine/`. A fresh clone and a CI build then
+need no native build. The simulator library is not in git; for simulator runs, run step 2 with
+`SDKS=iphonesimulator`. After an engine change, run step 2 again and commit these files. Without the
+library, the Xcode build stops with "Build input file cannot be found" for `libcre_ffi.a`.
 
 ## Tests
 
