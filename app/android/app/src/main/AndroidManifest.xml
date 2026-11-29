@@ -1,17 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Progress sync (kosync) and, later, OPDS catalogs. -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- Library folders are read in place by path (crengine needs a path).
-         Android 11 and later: "All files access". Android 8 to 10: storage permission. -->
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
+    <!-- No storage permission: library and dictionary folders come from the
+         system folder picker (Storage Access Framework, FolderAccess.kt). -->
     <application
         android:label="KOReader Mobile"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
-        android:usesCleartextTraffic="true"
-        android:requestLegacyExternalStorage="true">
+        android:usesCleartextTraffic="true">
         <!-- usesCleartextTraffic: the home sync server and calibre-web are plain HTTP on the LAN. -->
         <activity
             android:name=".MainActivity"

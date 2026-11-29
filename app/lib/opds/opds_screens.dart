@@ -1,11 +1,13 @@
 // OPDS catalogs: list, feed browser, search and download.
+import 'dart:io';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 
 import '../app_services.dart';
 import '../data/database.dart';
 import '../library/book_formats.dart';
-import '../library/folders_screen.dart';
+import '../library/folder_access.dart';
 import '../reader/reader_screen.dart';
 import 'opds_client.dart';
 import 'opds_feed.dart';
@@ -419,12 +421,15 @@ class _BookSheetState extends State<_BookSheet> {
 
   Future<void> _download(OpdsAcquisition acq) async {
     final services = ServicesScope.of(context);
-    final shared = await hasStorageAccess();
     final library = services.library.value;
     // A text or office document goes to the app's own folder while the
     // library folders show book formats only: there it always shows.
-    final inFolders = shared && (acq.format?.group == FormatGroup.book || library.scanDocuments);
-    final folder = (inFolders ? library.effectiveDownloadFolder : null) ?? services.booksDir;
+    final inFolders = acq.format?.group == FormatGroup.book || library.scanDocuments;
+    final target = inFolders ? services.openDownloadFolder : null;
+    // A picked folder is written through the system: the file comes to the
+    // app's temporary folder first.
+    final viaTemp = target != null && services.storage.writesNatively(target);
+    final folder = viaTemp ? '${services.storage.tempDir}/opds-download' : (target ?? services.booksDir);
     setState(() {
       _progress = 0;
       _status = 'Downloading...';
@@ -432,7 +437,7 @@ class _BookSheetState extends State<_BookSheet> {
     final client = OpdsClient(username: widget.catalog.username, password: widget.catalog.password);
     try {
       final name = [if (widget.entry.authors.isNotEmpty) widget.entry.authors.first, widget.entry.title].join(' - ');
-      final path = await client.download(
+      var path = await client.download(
         acq,
         folder,
         name,
@@ -440,18 +445,34 @@ class _BookSheetState extends State<_BookSheet> {
           if (mounted) setState(() => _progress = t == null || t == 0 ? null : r / t);
         },
       );
+      if (viaTemp) {
+        final temp = path;
+        try {
+          path = await services.storage.save(target, fileNameOf(temp), temp);
+        } finally {
+          await File(temp).delete().catchError((_) => File(temp));
+        }
+      }
       final readable = await services.scanner.addFile(path);
       if (!mounted) return;
+      final where = FolderAccess.describe(path, library.folders);
       setState(() {
         _progress = 1;
         _downloaded = readable ? path : null;
-        _status = readable ? 'Saved to $path' : 'Saved to $path\n$kCannotOpenMessage';
+        _status = readable ? 'Saved to $where' : 'Saved to $where\n$kCannotOpenMessage';
       });
     } on OpdsException catch (e) {
       if (mounted) {
         setState(() {
           _progress = null;
           _status = e.message;
+        });
+      }
+    } on FileSystemException catch (e) {
+      if (mounted) {
+        setState(() {
+          _progress = null;
+          _status = 'The book was not saved: ${e.message}';
         });
       }
     } finally {

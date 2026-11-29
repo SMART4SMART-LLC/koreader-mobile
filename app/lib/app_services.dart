@@ -11,6 +11,7 @@ import 'data/database.dart';
 import 'dict/dictionary_service.dart';
 import 'engine/cre_engine.dart';
 import 'engine/engine_assets.dart';
+import 'library/folder_access.dart';
 import 'library/library_scanner.dart';
 import 'library/library_settings.dart';
 import 'reader/advanced_settings.dart';
@@ -26,6 +27,7 @@ class AppServices {
     this.advanced,
     this.kosync,
     this.library,
+    this.storage,
     this.scanner,
     this.booksDir,
     this.dictionaries,
@@ -40,6 +42,9 @@ class AppServices {
 
   /// Library folders, view and sort.
   final ValueNotifier<LibrarySettings> library;
+
+  /// Access to the picked folders and their files.
+  final FolderAccess storage;
   final LibraryScanner scanner;
 
   /// The app's own folder for books opened with the file picker.
@@ -79,26 +84,38 @@ class AppServices {
     kosync.drainQueue().ignore();
     final docs = await getApplicationDocumentsDirectory();
     final support = await getApplicationSupportDirectory();
+    final temp = (await getTemporaryDirectory()).path;
     final booksDir = '${docs.path}/books';
     await Directory(booksDir).create(recursive: true);
-    final library = LibrarySettings.decode(await db.readPref(_libraryKey));
+    final storage = FolderAccess(cacheDir: '$temp/folder-books', tempDir: temp);
+    // Picked folders open before anything reads their files (iOS gives a
+    // folder a new path when it opens it again).
+    var library = LibrarySettings.decode(await db.readPref(_libraryKey));
+    final opened = await _openFolders(storage, library.folders);
+    if (opened != null) {
+      library = library.copyWith(folders: opened);
+      await db.writePref(_libraryKey, library.encode());
+    }
     final scanner = LibraryScanner(
       db: db,
       engine: engine,
+      storage: storage,
       coversDir: '${support.path}/covers',
       internalBooksDir: booksDir,
     );
     final dictionaries = await DictionaryService.create(
       db,
+      storage: storage,
       downloadsDir: '${support.path}/dictionaries',
-      tempDir: (await getTemporaryDirectory()).path,
+      mirrorDir: '${support.path}/dictionary-folders',
+      tempDir: temp,
       savedCatalog: File('${support.path}/dict_catalog.json'),
       loadBundledCatalog: () => rootBundle.loadString('assets/dict_catalog.json'),
     );
     await excludeFromBackup('${support.path}/dictionaries');
     final info = await PackageInfo.fromPlatform();
     final lastBook = LastOpenBook(db);
-    final resumeBook = await lastBook.take();
+    final resumeBook = await lastBook.take(exists: storage.exists);
     return AppServices._(
       db,
       engine,
@@ -106,6 +123,7 @@ class AppServices {
       ValueNotifier(advanced),
       kosync,
       ValueNotifier(library),
+      storage,
       scanner,
       booksDir,
       dictionaries,
@@ -118,6 +136,48 @@ class AppServices {
   Future<void> updateLibrary(LibrarySettings value) async {
     library.value = value;
     await db.writePref(_libraryKey, value.encode());
+  }
+
+  /// Opens [folders] (see [FolderAccess.open]). Returns the new list when
+  /// a folder changed, or null.
+  static Future<List<LibraryFolder>?> _openFolders(FolderAccess storage, List<LibraryFolder> folders) async {
+    try {
+      final opened = await storage.open(folders);
+      for (var i = 0; i < folders.length; i++) {
+        if (opened[i].location != folders[i].location || opened[i].bookmark != folders[i].bookmark) return opened;
+      }
+    } on PlatformException {
+      // The folders stay closed; the folder screen offers to pick them again.
+    }
+    return null;
+  }
+
+  /// Locations of the library folders that the app can read now.
+  List<String> get openLibraryFolders => [
+    for (final f in library.value.folders)
+      if (storage.isOpen(f)) f.location,
+  ];
+
+  /// Scans the open library folders.
+  Future<void> scanLibrary() {
+    final s = library.value;
+    return scanner.scan(openLibraryFolders, documents: s.scanDocuments);
+  }
+
+  /// Gives up the access to [folder] when neither the library nor the
+  /// dictionaries use it any more.
+  Future<void> releaseFolder(LibraryFolder folder) =>
+      storage.release(folder, [...library.value.folders, ...dictionaries.settings.value.folders]);
+
+  /// The download folder when the app can write to it now, else null.
+  String? get openDownloadFolder {
+    final s = library.value;
+    final d = s.effectiveDownloadFolder;
+    if (d == null) return null;
+    for (final f in s.folders) {
+      if (f.location == d) return storage.isOpen(f) ? d : null;
+    }
+    return null;
   }
 
   /// Device model, as KOReader sends it (Device.model).

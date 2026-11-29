@@ -8,6 +8,7 @@ import 'package:epub_reader/data/database.dart';
 import 'package:epub_reader/dict/dict_catalog.dart';
 import 'package:epub_reader/dict/dict_download.dart';
 import 'package:epub_reader/dict/dictionary_service.dart';
+import 'package:epub_reader/library/folder_access.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -370,7 +371,7 @@ void main() {
     test('a dictionary in a folder of the user keeps its path as the key and cannot be deleted', () async {
       final user = DictionaryService(
         db: db,
-        settings: ValueNotifier(const DictSettings(folders: ['test/fixtures/dict'])),
+        settings: ValueNotifier(const DictSettings(folders: [LibraryFolder('test/fixtures/dict')])),
         downloadsDir: '${tmp.path}/dictionaries',
         downloader: downloader,
       );

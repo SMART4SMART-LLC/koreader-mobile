@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:epub_reader/library/book_formats.dart';
+import 'package:epub_reader/library/folder_access.dart';
 import 'package:epub_reader/library/library_scanner.dart';
 import 'package:epub_reader/library/library_settings.dart';
 import 'package:epub_reader/opds/opds_feed.dart';
@@ -150,8 +151,8 @@ void main() {
   test('the documents switch is saved and is off at first', () {
     expect(const LibrarySettings().scanDocuments, isFalse);
     expect(LibrarySettings.decode('{"folders":["/a"]}').scanDocuments, isFalse);
-    final saved = const LibrarySettings(folders: ['/a']).copyWith(scanDocuments: true).encode();
+    final saved = const LibrarySettings(folders: [LibraryFolder('/a')]).copyWith(scanDocuments: true).encode();
     expect(LibrarySettings.decode(saved).scanDocuments, isTrue);
-    expect(LibrarySettings.decode(saved).folders, ['/a']);
+    expect(LibrarySettings.decode(saved).folders.map((f) => f.location), ['/a']);
   });
 }

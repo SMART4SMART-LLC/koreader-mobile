@@ -28,6 +28,33 @@ entry, the OPDS downloads and the style sheet choice use it.
 
 NOTE: A Kindle file that holds both the old and the new form opens with its old form.
 
+## Library folders
+
+Library and dictionary folders come from the system folder picker (`app/lib/library/folder_access.dart`).
+The app has no storage permission.
+
+- Android: a picked folder is a document tree of the Storage Access Framework. The app keeps the
+  access over restarts. It has no path access to the files: the native code
+  (`MainActivity.kt`, `FolderAccess.kt`) lists, copies, writes and deletes them. A book opens from a
+  copy in the app's cache (the last 3 are kept). The library scan copies a new or changed file to
+  read its fingerprint and metadata. A dictionary folder is copied into the app's private storage
+  when the dictionaries are read again (only changed files).
+- iOS: a picked folder is a security-scoped URL. The app keeps a bookmark and opens the folder again
+  at each start. While it is open, the files are read by path. A file that is only in the cloud
+  (iCloud Drive, Nextcloud and other file providers) is downloaded before the scan or the reader
+  reads it. Writes and deletes go through the file coordinator.
+- OPDS downloads go to the download folder (one of the library folders) or, without one, to the
+  app's own folder.
+- Android 11 and later do not give the whole internal storage or the Download folder to an app.
+  Pick a folder inside them.
+
+NOTE: The first scan of a cloud folder downloads every book, because the library needs the
+fingerprint, title and cover of each file.
+
+NOTE: Folders saved by earlier versions (paths read with the "All files access" permission) must be
+picked again after the update. The library shows a notice. Books keep their reading positions,
+because the library knows a book by its fingerprint.
+
 ## Line shift
 
 A vertical drag on the page moves the text by whole lines, forward or back. On release a whole
@@ -186,9 +213,9 @@ NOTE: The Xcode build stops with "file not found" for `libcre_ffi.a` until step 
 
 - `flutter test` in `app/` checks the KOReader document fingerprint (partial MD5) against
   the values in the KOReader unit tests.
-- Sample books are not in the app. For manual tests, copy them to the device, where the library
-  finds them in the Download folder:
-  `adb push app/test/fixtures/leaves.epub app/test/fixtures/juliet.epub app/test/fixtures/sample.fb2 /sdcard/Download/`
+- Sample books are not in the app. For manual tests, copy them to a folder on the device and add
+  that folder in Library folders:
+  `adb push app/test/fixtures/leaves.epub app/test/fixtures/juliet.epub app/test/fixtures/sample.fb2 /sdcard/Books/`
 - `integration_test/engine_test.dart` runs the engine on a device or simulator. It opens the sample
   books, draws a page of each, and checks the KOReader XPointers in `juliet.epub`. With `sample.fb2` it
   also checks that the book language and each advanced setting change the page. The sample books
@@ -214,9 +241,9 @@ NOTE: The Xcode build stops with "file not found" for `libcre_ffi.a` until step 
   formatted article in the light and the dark theme, and deletes a dictionary.
   `--dart-define=LARGE=true` also downloads the largest dictionary of the list (about 140 MB) and
   prints the time and the memory use. `--dart-define=HOLD=5` keeps each state on screen.
-- On Android, an integration test removes the app from the device when it ends. Before each run,
-  install the debug APK and allow file access, or the test cannot read the Download folder:
-  `adb shell appops set com.smart4smart.koreader MANAGE_EXTERNAL_STORAGE allow`
+- On Android, an integration test removes the app from the device when it ends. The app has no
+  storage permission, so `FIXTURES` must be a folder that the app reads by path, such as its own
+  folder `/sdcard/Android/data/com.smart4smart.koreader/files`.
 - In debug builds, the reader's Position info panel has a KOReader XPointer test for `juliet.epub`.
   It checks that the engine finds the same text as KOReader at five XPointers from the KOReader
   unit tests.

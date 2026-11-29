@@ -15,18 +15,19 @@ class LastOpenBook {
   String? _current;
 
   /// Reads and clears the saved path. It returns the path only when the file
-  /// still exists, else null (the app then starts in the library).
+  /// still exists, else null (the app then starts in the library). [exists]
+  /// checks a location that is not a plain path (a picked folder).
   ///
   /// The value is cleared before the book opens. The reader writes it again
   /// only after the book opened, so a book that stops the app during the open
   /// is not opened again at the next start.
-  Future<String?> take() async {
+  Future<String?> take({Future<bool> Function(String location)? exists}) async {
     final path = await _db.readPref(prefKey);
     if (path == null) return null;
     await _db.deletePref(prefKey);
     if (path.isEmpty) return null;
     try {
-      return await File(path).exists() ? path : null;
+      return await (exists ?? (p) => File(p).exists())(path) ? path : null;
     } on FileSystemException {
       return null;
     }

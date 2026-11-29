@@ -15,6 +15,7 @@ import '../reader/reader_screen.dart';
 import '../sync/kosync_settings_screen.dart';
 import 'annotations_screen.dart';
 import 'book_formats.dart';
+import 'folder_access.dart';
 import 'folders_screen.dart';
 import 'library_filter.dart';
 import 'library_scanner.dart';
@@ -34,7 +35,6 @@ class _LibraryScreenState extends State<LibraryScreen> with WidgetsBindingObserv
   LibrarySection _section = LibrarySection.books;
   final _search = TextEditingController();
   bool _searching = false;
-  bool? _access;
   bool _started = false;
 
   AppServices get _services => ServicesScope.of(context);
@@ -50,7 +50,7 @@ class _LibraryScreenState extends State<LibraryScreen> with WidgetsBindingObserv
     super.didChangeDependencies();
     if (!_started) {
       _started = true;
-      _checkAccessAndScan();
+      _scan();
     }
   }
 
@@ -63,35 +63,21 @@ class _LibraryScreenState extends State<LibraryScreen> with WidgetsBindingObserv
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _checkAccessAndScan(onResume: true);
+    if (state == AppLifecycleState.resumed) _scan(onResume: true);
   }
 
-  /// Checks storage access and scans the library. A return to the app scans
-  /// only when access was just granted or the last scan is old (walking big
-  /// folders on every app switch costs battery).
-  Future<void> _checkAccessAndScan({bool onResume = false}) async {
-    final before = _access;
-    final access = await hasStorageAccess();
-    if (!mounted) return;
-    setState(() => _access = access);
-    final scanner = _services.scanner;
-    if (onResume &&
-        !shouldRescanOnResume(
-          lastScan: scanner.lastScan,
-          now: DateTime.now(),
-          accessGranted: access && before == false,
-        )) {
-      return;
-    }
-    // Without access only the app's own folder is scanned.
-    final library = _services.library.value;
-    scanner.scan(access ? library.folders : const [], documents: library.scanDocuments).ignore();
+  /// Scans the library. A return to the app scans only when the last scan
+  /// is old (walking big folders on every app switch costs battery).
+  void _scan({bool onResume = false}) {
+    if (onResume && !shouldRescanOnResume(lastScan: _services.scanner.lastScan, now: DateTime.now())) return;
+    _services.scanLibrary().ignore();
   }
 
   Future<void> _open(String path) async {
-    if (!await File(path).exists()) {
+    if (!await _services.storage.exists(path)) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('File not found: $path')));
+        final where = FolderAccess.describe(path, _services.library.value.folders);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('File not found: $where')));
       }
       return;
     }
@@ -174,27 +160,16 @@ class _LibraryScreenState extends State<LibraryScreen> with WidgetsBindingObserv
               final body = Column(
                 children: [
                   _ScanBar(progress: services.scanner.progress),
-                  // Only when there are folders to scan: a new install has none.
-                  if (_access == false && Platform.isAndroid && settings.folders.isNotEmpty)
+                  // A folder whose access was lost (an update from a version
+                  // that read folders by path, a folder that moved).
+                  if (settings.folders.any((f) => !services.storage.isOpen(f)))
                     MaterialBanner(
-                      content: const Text('Allow access to all files to find the books in your folders.'),
-                      actions: [
-                        TextButton(onPressed: () => _go(const FoldersScreen()), child: const Text('Settings')),
-                        FilledButton(
-                          onPressed: () async {
-                            await requestStorageAccess();
-                            await _checkAccessAndScan();
-                          },
-                          child: const Text('Allow'),
-                        ),
-                      ],
+                      content: const Text('Some library folders need to be picked again.'),
+                      actions: [TextButton(onPressed: () => _go(const FoldersScreen()), child: const Text('Folders'))],
                     ),
                   Expanded(
                     child: RefreshIndicator(
-                      onRefresh: () => services.scanner.scan(
-                        _access == true ? settings.folders : const [],
-                        documents: settings.scanDocuments,
-                      ),
+                      onRefresh: services.scanLibrary,
                       child: books.isEmpty ? _empty(context, all.isEmpty) : _books(context, books, settings.view),
                     ),
                   ),

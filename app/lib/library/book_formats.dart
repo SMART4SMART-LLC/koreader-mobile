@@ -116,6 +116,13 @@ bool isBookFile(String path, {bool documents = false}) {
   return f != null && (documents || f.group == FormatGroup.book);
 }
 
+/// File name endings (lower case) of the files that the library takes.
+/// [documents] also takes text and office documents.
+List<String> bookSuffixes({bool documents = false}) => [
+  for (final f in kBookFormats)
+    if (documents || f.group == FormatGroup.book) f.extension,
+];
+
 /// Formats for a short text, for example "EPUB, FB2, MOBI".
 String formatLabels(FormatGroup group) {
   final labels = <String>[];

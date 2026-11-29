@@ -25,10 +25,10 @@ bool shouldPullOnResume({required DateTime? pausedAt, required DateTime now}) =>
 /// Minimum time between library scans started by a return to the app.
 const Duration kRescanMinInterval = Duration(hours: 6);
 
-/// A return to the app rescans the library folders only when storage
-/// access was just granted, or the last scan is old.
-bool shouldRescanOnResume({required DateTime? lastScan, required DateTime now, required bool accessGranted}) =>
-    accessGranted || lastScan == null || now.difference(lastScan) >= kRescanMinInterval;
+/// A return to the app rescans the library folders only when the last scan
+/// is old.
+bool shouldRescanOnResume({required DateTime? lastScan, required DateTime now}) =>
+    lastScan == null || now.difference(lastScan) >= kRescanMinInterval;
 
 /// Status line refresh interval (clock and battery).
 Duration footerInterval({required bool saver}) => saver ? const Duration(minutes: 1) : const Duration(seconds: 30);

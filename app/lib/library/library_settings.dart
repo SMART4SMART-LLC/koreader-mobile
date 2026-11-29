@@ -1,6 +1,8 @@
 // Library settings: scanned folders, download folder, view and sort.
 import 'dart:convert';
 
+import 'folder_access.dart';
+
 enum LibraryView {
   card('Cards'),
   list('List'),
@@ -32,13 +34,10 @@ class LibrarySettings {
     this.sort = LibrarySort.recent,
   });
 
-  /// Android shared storage root.
-  static const String storageRoot = '/storage/emulated/0';
+  final List<LibraryFolder> folders;
 
-  final List<String> folders;
-
-  /// Folder for OPDS downloads. Null: the first library folder, or the
-  /// app's own folder when there is none.
+  /// Location of the folder for OPDS downloads (one of [folders]). Null:
+  /// the first library folder, or the app's own folder when there is none.
   final String? downloadFolder;
 
   /// The scan of the folders also takes text and office documents (TXT,
@@ -48,10 +47,10 @@ class LibrarySettings {
   final LibraryView view;
   final LibrarySort sort;
 
-  String? get effectiveDownloadFolder => downloadFolder ?? (folders.isNotEmpty ? folders.first : null);
+  String? get effectiveDownloadFolder => downloadFolder ?? (folders.isNotEmpty ? folders.first.location : null);
 
   LibrarySettings copyWith({
-    List<String>? folders,
+    List<LibraryFolder>? folders,
     String? Function()? downloadFolder,
     bool? scanDocuments,
     LibraryView? view,
@@ -65,7 +64,7 @@ class LibrarySettings {
   );
 
   String encode() => jsonEncode({
-    'folders': folders,
+    'folders': [for (final f in folders) f.toJson()],
     'downloadFolder': downloadFolder,
     'scanDocuments': scanDocuments,
     'view': view.name,
@@ -77,7 +76,7 @@ class LibrarySettings {
     try {
       final j = jsonDecode(text) as Map<String, dynamic>;
       return LibrarySettings(
-        folders: (j['folders'] as List?)?.whereType<String>().toList() ?? const [],
+        folders: LibraryFolder.listFromJson(j['folders']),
         downloadFolder: j['downloadFolder'] as String?,
         scanDocuments: j['scanDocuments'] == true,
         view: LibraryView.values.firstWhere((v) => v.name == j['view'], orElse: () => LibraryView.card),

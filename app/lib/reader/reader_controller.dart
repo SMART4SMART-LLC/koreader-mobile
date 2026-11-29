@@ -11,6 +11,7 @@ import 'package:flutter/scheduler.dart';
 import '../app_services.dart';
 import '../data/database.dart';
 import '../engine/cre_engine.dart';
+import '../library/folder_access.dart';
 import '../sync/kosync_decision.dart';
 import '../sync/kosync_session.dart';
 import '../sync/partial_md5.dart';
@@ -694,12 +695,14 @@ class ReaderController extends ChangeNotifier {
     await _checkBatterySaver();
     try {
       final size = _requestedSize!;
-      final id = await partialMd5OfFile(path);
+      // A file in an Android document tree opens from a copy (same bytes).
+      final local = await services.storage.readablePath(path);
+      final id = await partialMd5OfFile(local);
       bookId = id;
       final saved = await services.db.bookById(id);
       bookSettings = BookSettings.decode(saved?.settings);
       final r = await _engine.open(
-        path,
+        local,
         width: size.width.toInt(),
         height: size.height.toInt(),
         dpi: (160 * _dpr).round(),
@@ -713,7 +716,7 @@ class ReaderController extends ChangeNotifier {
       await services.db.upsertBook(
         id: id,
         path: path,
-        title: r.info.title.isEmpty ? path.split('/').last : r.info.title,
+        title: r.info.title.isEmpty ? fileNameOf(path) : r.info.title,
         authors: r.info.authors,
         format: r.info.format,
         language: r.info.language,
@@ -722,7 +725,7 @@ class ReaderController extends ChangeNotifier {
       _sync = KoSyncSession(
         service: kosync,
         documentKey: kosync.documentKey(partialMd5: id, path: path),
-        metadata: {'filename': path.split('/').last, 'title': r.info.title, 'authors': r.info.authors},
+        metadata: {'filename': fileNameOf(path), 'title': r.info.title, 'authors': r.info.authors},
       );
       _annotationSub = services.db.watchAnnotations(id).listen((list) {
         annotations = list;

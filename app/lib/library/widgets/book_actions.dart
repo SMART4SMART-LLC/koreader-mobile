@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../app_services.dart';
 import '../../data/database.dart';
 import '../book_formats.dart';
+import '../folder_access.dart';
 import 'book_cover.dart';
 
 Future<void> showBookActions(BuildContext context, Book book, {required VoidCallback onOpen}) {
@@ -131,7 +132,8 @@ Future<void> _confirmDelete(BuildContext context, Book book) async {
     builder: (context) => AlertDialog(
       title: const Text('Delete permanently?'),
       content: Text(
-        '${book.title}\n\nThe book file is deleted from the device:\n${book.path}\n\n'
+        '${book.title}\n\nThe book file is deleted from the device:\n'
+        '${FolderAccess.describe(book.path, services.library.value.folders)}\n\n'
         'The reading position and the shelves of this book are also removed.',
       ),
       actions: [
@@ -146,8 +148,7 @@ Future<void> _confirmDelete(BuildContext context, Book book) async {
   );
   if (ok != true) return;
   try {
-    final f = File(book.path);
-    if (await f.exists()) await f.delete();
+    await services.storage.delete(book.path);
     final cover = book.coverPath;
     if (cover != null && await File(cover).exists()) await File(cover).delete();
     await services.db.deleteBook(book.id);
@@ -273,7 +274,7 @@ Future<void> showBookInfo(BuildContext context, Book book) {
     ('Progress', '${(book.progress * 100).toStringAsFixed(1)}%'),
     ('Last read', _date(book.lastOpenedAt)),
     ('Added', _date(book.addedAt)),
-    ('File', book.path),
+    ('File', FolderAccess.describe(book.path, ServicesScope.of(context).library.value.folders)),
     ('Size', _size(book.fileSize)),
     ('Document key (partial MD5)', book.id),
     if (book.description.isNotEmpty) ('Description', book.description),

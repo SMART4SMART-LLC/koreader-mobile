@@ -5,9 +5,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:crypto/crypto.dart' show md5;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 
 import '../data/database.dart';
+import '../library/folder_access.dart';
 import '../reader/power.dart';
 import 'dict_catalog.dart';
 import 'dict_download.dart';
@@ -16,7 +19,7 @@ import 'stardict.dart';
 class DictSettings {
   const DictSettings({this.folders = const [], this.order = const [], this.disabled = const {}});
 
-  final List<String> folders;
+  final List<LibraryFolder> folders;
 
   /// Dictionary keys in the user's order. Dictionaries not listed come
   /// after. A key is the .ifo path, or "app:" and the path in the app's
@@ -27,17 +30,21 @@ class DictSettings {
   /// Keys of the dictionaries that are switched off.
   final Set<String> disabled;
 
-  DictSettings copyWith({List<String>? folders, List<String>? order, Set<String>? disabled}) =>
+  DictSettings copyWith({List<LibraryFolder>? folders, List<String>? order, Set<String>? disabled}) =>
       DictSettings(folders: folders ?? this.folders, order: order ?? this.order, disabled: disabled ?? this.disabled);
 
-  String encode() => jsonEncode({'folders': folders, 'order': order, 'disabled': disabled.toList()});
+  String encode() => jsonEncode({
+    'folders': [for (final f in folders) f.toJson()],
+    'order': order,
+    'disabled': disabled.toList(),
+  });
 
   static DictSettings decode(String? text) {
     if (text == null) return const DictSettings();
     try {
       final j = jsonDecode(text) as Map<String, dynamic>;
       return DictSettings(
-        folders: (j['folders'] as List?)?.whereType<String>().toList() ?? const [],
+        folders: LibraryFolder.listFromJson(j['folders']),
         order: (j['order'] as List?)?.whereType<String>().toList() ?? const [],
         disabled: (j['disabled'] as List?)?.whereType<String>().toSet() ?? const {},
       );
@@ -124,14 +131,34 @@ List<String> findDownloadedIfoFiles(String dir) {
   return findIfoFiles(folders);
 }
 
+/// File name endings of the StarDict files that a dictionary folder from
+/// the Android picker gives (see [DictionaryService.mirrorDir]).
+const List<String> kStarDictSuffixes = ['.ifo', '.idx', '.idx.gz', '.syn', '.dict', '.dict.dz', '.css'];
+
 class DictionaryService {
-  DictionaryService({required this.db, required this.settings, this.downloadsDir, this.downloader, this.catalog});
+  DictionaryService({
+    required this.db,
+    required this.settings,
+    this.storage,
+    this.downloadsDir,
+    this.mirrorDir,
+    this.downloader,
+    this.catalog,
+  });
 
   static const String _key = 'dict_settings';
   static const String _appKeyPrefix = 'app:';
 
   final AppDatabase db;
   final ValueNotifier<DictSettings> settings;
+
+  /// Access to the picked folders. Null (tests): a folder is a path.
+  final FolderAccess? storage;
+
+  /// The app's folder for copies of the dictionaries in Android document
+  /// trees: the app reads those files by path, which a tree does not give.
+  /// One subfolder for each tree.
+  final String? mirrorDir;
 
   /// The app's folder for downloaded dictionaries. It is always read, in
   /// addition to the folders of the user. Null: no downloads (tests).
@@ -153,17 +180,37 @@ class DictionaryService {
   /// gives the list in the app.
   static Future<DictionaryService> create(
     AppDatabase db, {
+    FolderAccess? storage,
     String? downloadsDir,
+    String? mirrorDir,
     String? tempDir,
     File? savedCatalog,
     Future<String> Function()? loadBundledCatalog,
   }) async {
-    final s = DictSettings.decode(await db.readPref(_key));
+    var s = DictSettings.decode(await db.readPref(_key));
+    if (storage != null && s.folders.isNotEmpty) {
+      // iOS gives a picked folder a new path when it opens it again.
+      try {
+        final opened = await storage.open(s.folders);
+        var changed = false;
+        for (var i = 0; i < opened.length; i++) {
+          changed |= opened[i].location != s.folders[i].location || opened[i].bookmark != s.folders[i].bookmark;
+        }
+        if (changed) {
+          s = s.copyWith(folders: opened);
+          await db.writePref(_key, s.encode());
+        }
+      } on PlatformException {
+        // The folders stay closed; the dictionary screen offers to pick them again.
+      }
+    }
     final downloads = downloadsDir != null && tempDir != null;
     final service = DictionaryService(
       db: db,
       settings: ValueNotifier(s),
+      storage: storage,
       downloadsDir: downloadsDir,
+      mirrorDir: mirrorDir,
       downloader: downloads ? DictDownloader(dictionariesDir: downloadsDir, tempDir: tempDir) : null,
       catalog: downloads && savedCatalog != null && loadBundledCatalog != null
           ? DictCatalogLoader(savedFile: savedCatalog, loadBundled: loadBundledCatalog)
@@ -261,15 +308,63 @@ class DictionaryService {
     await db.writePref(_key, s.encode());
   }
 
-  /// Finds the dictionaries in the folders again.
+  /// True when the app can read [folder] now.
+  bool isOpen(LibraryFolder folder) => storage?.isOpen(folder) ?? Directory(folder.location).existsSync();
+
+  /// Finds the dictionaries in the folders again. A folder in an Android
+  /// document tree is copied into [mirrorDir] first.
   Future<void> refresh() async {
-    final folders = settings.value.folders;
+    final folders = <String>[];
+    final trees = <String, String>{};
+    for (final f in settings.value.folders) {
+      if (!isOpen(f)) continue;
+      if (isTreeLocation(f.location)) {
+        final dir = mirrorDir;
+        if (dir == null) continue;
+        trees[f.location] = '$dir/${_mirrorName(f.location)}';
+      } else {
+        folders.add(f.location);
+      }
+    }
+    await _mirror(trees);
+    folders.addAll(trees.values);
     final downloads = downloadsDir;
     final files = await Isolate.run(
       () => {...findIfoFiles(folders), if (downloads != null) ...findDownloadedIfoFiles(downloads)}.toList(),
     );
     final infos = [for (final f in files) StarDictInfo.read(f)].whereType<StarDictInfo>().toList();
     dictionaries.value = ordered(infos, settings.value.order, keyOf: keyOf);
+  }
+
+  static String _mirrorName(String tree) => md5.convert(utf8.encode(tree)).toString().substring(0, 16);
+
+  /// Brings the copies of [trees] (tree -> copy folder) up to date and
+  /// deletes the copies of trees that are not in the settings any more.
+  Future<void> _mirror(Map<String, String> trees) async {
+    final dir = mirrorDir;
+    final access = storage;
+    if (dir == null) return;
+    final root = Directory(dir);
+    final keep = trees.values.toSet();
+    if (root.existsSync()) {
+      for (final e in root.listSync(followLinks: false)) {
+        if (e is Directory && !keep.contains(e.path)) {
+          await _stopWorker();
+          await e.delete(recursive: true).catchError((_) => e);
+        }
+      }
+    }
+    if (access == null || trees.isEmpty) return;
+    // The lookup process can have the old files open.
+    await _stopWorker();
+    for (final MapEntry(key: tree, value: copy) in trees.entries) {
+      try {
+        await Directory(copy).create(recursive: true);
+        await access.mirror(tree, copy, kStarDictSuffixes, const ['res']);
+      } on PlatformException {
+        // The copy from the last refresh stays in use.
+      }
+    }
   }
 
   static List<StarDictInfo> ordered(

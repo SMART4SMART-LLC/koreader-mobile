@@ -1,13 +1,12 @@
 // Library "Notes" and "Highlights" (Koodo manager sections): annotations of
 // all books. A tap opens the book at the annotation.
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import '../app_services.dart';
 import '../data/database.dart';
 import '../reader/annotation_style.dart';
 import '../reader/reader_screen.dart';
+import 'folder_access.dart';
 
 class AnnotationsScreen extends StatelessWidget {
   const AnnotationsScreen({super.key, required this.notesOnly});
@@ -65,10 +64,11 @@ class AnnotationsScreen extends StatelessWidget {
                   ],
                 ),
                 onTap: () async {
-                  if (!await File(b.path).exists()) {
+                  final services = ServicesScope.of(context);
+                  if (!await services.storage.exists(b.path)) {
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context)
-                          .showSnackBar(SnackBar(content: Text('Book file not found: ${b.path}')));
+                      final where = FolderAccess.describe(b.path, services.library.value.folders);
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Book file not found: $where')));
                     }
                     return;
                   }

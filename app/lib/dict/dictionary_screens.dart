@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../app_services.dart';
+import '../library/folder_access.dart';
 import '../library/folders_screen.dart';
 import 'dict_download_screens.dart';
 import 'dictionary_service.dart';
@@ -272,13 +273,28 @@ class _DictionariesScreenState extends State<DictionariesScreen> {
                 children: [
                   for (final f in s.folders)
                     ListTile(
-                      leading: const Icon(Icons.folder),
-                      title: Text(f),
+                      leading: Icon(service.isOpen(f) ? Icons.folder : Icons.folder_off),
+                      title: Text(f.label),
+                      subtitle: service.isOpen(f) ? null : const Text('No access. Tap to pick this folder again.'),
+                      onTap: service.isOpen(f)
+                          ? null
+                          : () async {
+                              final n = await pickLibraryFolder(context, again: f);
+                              if (n == null) return;
+                              final list = <LibraryFolder>[];
+                              for (final o in s.folders) {
+                                final x = o == f ? n : o;
+                                if (!list.contains(x)) list.add(x);
+                              }
+                              await service.updateSettings(s.copyWith(folders: list));
+                              await _refresh();
+                            },
                       trailing: IconButton(
                         icon: const Icon(Icons.remove_circle_outline),
                         tooltip: 'Remove',
                         onPressed: () async {
                           await service.updateSettings(s.copyWith(folders: [...s.folders]..remove(f)));
+                          if (context.mounted) await ServicesScope.of(context).releaseFolder(f);
                           await _refresh();
                         },
                       ),
@@ -287,11 +303,10 @@ class _DictionariesScreenState extends State<DictionariesScreen> {
                     leading: const Icon(Icons.create_new_folder_outlined),
                     title: const Text('Add folder'),
                     onTap: () async {
-                      if (!await hasStorageAccess() && !await requestStorageAccess()) return;
-                      if (!context.mounted) return;
-                      final dir = await pickFolder(context);
-                      if (dir == null || s.folders.contains(dir)) return;
-                      await service.updateSettings(s.copyWith(folders: [...s.folders, dir]));
+                      final f = await pickLibraryFolder(context);
+                      if (f == null) return;
+                      final list = [for (final o in s.folders) o == f ? f : o];
+                      await service.updateSettings(s.copyWith(folders: list.contains(f) ? list : [...list, f]));
                       await _refresh();
                     },
                   ),

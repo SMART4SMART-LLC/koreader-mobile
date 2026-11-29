@@ -28,16 +28,12 @@ void main() {
     expect(shouldPullOnResume(pausedAt: now.subtract(const Duration(minutes: 5)), now: now), isTrue);
   });
 
-  test('rescan on return only when access is new or the last scan is old', () {
+  test('rescan on return only when the last scan is old', () {
     final now = DateTime(2026, 11, 9, 12);
     final recent = now.subtract(const Duration(hours: 1));
-    expect(shouldRescanOnResume(lastScan: recent, now: now, accessGranted: false), isFalse);
-    expect(shouldRescanOnResume(lastScan: recent, now: now, accessGranted: true), isTrue);
-    expect(
-      shouldRescanOnResume(lastScan: now.subtract(const Duration(hours: 7)), now: now, accessGranted: false),
-      isTrue,
-    );
-    expect(shouldRescanOnResume(lastScan: null, now: now, accessGranted: false), isTrue);
+    expect(shouldRescanOnResume(lastScan: recent, now: now), isFalse);
+    expect(shouldRescanOnResume(lastScan: now.subtract(const Duration(hours: 7)), now: now), isTrue);
+    expect(shouldRescanOnResume(lastScan: null, now: now), isTrue);
   });
 
   test('status line refresh is slower in battery saver mode', () {
