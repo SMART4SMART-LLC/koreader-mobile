@@ -12,7 +12,6 @@ import '../app_services.dart';
 import '../data/database.dart';
 import '../engine/cre_engine.dart';
 import '../library/folder_access.dart';
-import '../net/browser.dart';
 import '../sync/kosync_decision.dart';
 import '../sync/kosync_session.dart';
 import '../sync/partial_md5.dart';
@@ -1261,15 +1260,11 @@ class ReaderController extends ChangeNotifier {
     return null;
   }
 
-  /// Follows a link. A web link (http, https) opens in the browser; other
-  /// external links are shown as a message.
+  /// Follows a link in the book. The reader screen asks first for a link
+  /// that leads out of the book; here such a link is shown as a message.
   Future<void> followLink(PageLink link) async {
     if (!link.isInternal) {
-      if (!isWebAddress(link.href)) {
-        _say('Link to ${link.href}');
-      } else if (!await openInBrowser(link.href)) {
-        _say('$kNoBrowserMessage\n\n${link.href.trim()}');
-      }
+      _say('Link to ${link.href}');
       return;
     }
     await _serial(() async {

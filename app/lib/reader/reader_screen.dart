@@ -14,6 +14,7 @@ import '../data/database.dart';
 import '../dict/dictionary_screens.dart';
 import '../engine/cre_engine.dart' show EngineException;
 import '../library/book_formats.dart';
+import '../net/browser.dart';
 import '../sync/kosync_settings_screen.dart';
 import 'advanced_screens.dart';
 import 'reader_controller.dart';
@@ -276,7 +277,12 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     }
     final link = c.linkAt(px);
     if (link != null) {
-      c.followLink(link);
+      if (link.isInternal) {
+        c.followLink(link);
+      } else {
+        // A link out of the book: ask first (copy, open in the browser).
+        showExternalLink(context, link.href);
+      }
       return;
     }
     switch (tapActionFor(c.settings.tapLayout, d.localPosition, size)) {

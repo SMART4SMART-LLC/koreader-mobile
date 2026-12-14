@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../app_services.dart';
 import '../library/folder_access.dart';
 import '../library/folders_screen.dart';
+import '../net/browser.dart';
 import 'dict_download_screens.dart';
 import 'dictionary_service.dart';
 import 'html_article.dart';
@@ -72,10 +73,6 @@ class _DictionarySheetState extends State<_DictionarySheet> {
       _query.text = _back.removeLast();
       _results = _lookup();
     });
-  }
-
-  void _showAddress(String href) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('Link to $href')));
   }
 
   @override
@@ -172,7 +169,7 @@ class _DictionarySheetState extends State<_DictionarySheet> {
                             css: r.css,
                             resDir: r.resDir,
                             onEntryLink: _follow,
-                            onOtherLink: _showAddress,
+                            onOtherLink: (href) => showExternalLink(context, href),
                           )
                         else
                           Text(r.text),

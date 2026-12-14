@@ -131,7 +131,8 @@ Articles in HTML are shown with their formatting (`app/lib/dict/html_article.dar
   (`app/lib/dict/dict_css.dart`) knows tag and class selectors, alone and with an ancestor. It
   skips all other rules.
 - A link to another entry (`bword://word`, or an address without a scheme) looks the word up in
-  the same panel, and a Back button returns. Other links show their address.
+  the same panel, and a Back button returns. Other links open the "External link" box, as a link
+  out of a book does: Copy, and Open in browser for an http or https address.
 - A text color that is hard to read on the page shows in the default text color. Text on its own
   background color shows in black or white. This keeps articles readable in the dark theme.
 - Scripts, sound, video and formulas are not shown. An article larger than 500 KB, or one that
@@ -245,7 +246,9 @@ library, the Xcode build stops with "Build input file cannot be found" for `libc
   files. `--dart-define=HOLD=5` keeps each state on screen for 5 seconds.
 - `integration_test/opds_test.dart` uses the live Project Gutenberg catalog (network access and a new
   install are needed). It searches "The Picture of Dorian Gray", opens the page of book 174, checks the
-  book sheet text, downloads the MOBI and the EPUB file, and opens the EPUB. It also reports whether
+  book sheet text, the sheet size and the ways to close it (drag down, tap above), downloads the MOBI
+  and the EPUB file, and opens the EPUB. Since December 2026 it stops at the search: the OpenSearch
+  description of the catalog answers HTTP 404 (a server fault). It also reports whether
   the page from the server still has the markup error that the app corrects; when it no longer has
   it, `test/opds_repair_test.dart` with its saved pages is the proof of the correction.
 - `integration_test/dict_download_test.dart` uses the real dictionary servers (network access is
