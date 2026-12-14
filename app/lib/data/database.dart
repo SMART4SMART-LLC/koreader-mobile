@@ -6,13 +6,18 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
 import '../opds/default_catalogs.dart';
+import 'own_books_path.dart';
 
 part 'database.g.dart';
 
 class Books extends Table {
   /// KOReader partial MD5 of the file.
   TextColumn get id => text()();
-  TextColumn get path => text()();
+
+  /// Location of the file. A book in the app's own books folder is saved
+  /// by its name in that folder (see [OwnBooksPath]); the app sees the full
+  /// path.
+  TextColumn get path => text().map(const OwnBooksPathConverter())();
   TextColumn get title => text().withDefault(const Constant(''))();
   TextColumn get authors => text().withDefault(const Constant(''))();
   TextColumn get format => text().withDefault(const Constant(''))();
@@ -31,7 +36,9 @@ class Books extends Table {
   IntColumn get seriesNumber => integer().withDefault(const Constant(0))();
   TextColumn get description => text().withDefault(const Constant(''))();
 
-  /// Cover image file in app storage, or null when the book has none.
+  /// Not null when the book has a cover image. New rows hold the file
+  /// name, older rows a full path; neither is used as a path (the file is
+  /// found with LibraryScanner.coverFileOf).
   TextColumn get coverPath => text().nullable()();
 
   /// File size and modification time at the last scan. Null: never scanned.
@@ -175,6 +182,25 @@ class AppDatabase extends _$AppDatabase {
   }
 
   // ---- Books ----
+
+  /// Saves the paths of books in the app's own books folder in the short
+  /// form (see [OwnBooksPath]). Rows of versions up to 1.2.1 (7) hold the
+  /// full path, maybe of an earlier install. Call at app start, after
+  /// [OwnBooksPath.dir] is set.
+  Future<void> shortenOwnBookPaths() => transaction(() async {
+    final rows = await customSelect('SELECT id, path FROM books').get();
+    for (final r in rows) {
+      final path = r.read<String>('path');
+      if (path.startsWith(OwnBooksPath.prefix)) continue;
+      final stored = OwnBooksPath.toStored(OwnBooksPath.moved(path) ?? path);
+      if (stored == path) continue;
+      await customUpdate(
+        'UPDATE books SET path = ? WHERE id = ?',
+        variables: [Variable<String>(stored), Variable<String>(r.read<String>('id'))],
+        updates: {books},
+      );
+    }
+  });
 
   Future<Book?> bookById(String id) => (select(books)..where((b) => b.id.equals(id))).getSingleOrNull();
 

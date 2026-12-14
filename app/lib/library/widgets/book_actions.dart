@@ -149,7 +149,7 @@ Future<void> _confirmDelete(BuildContext context, Book book) async {
   if (ok != true) return;
   try {
     await services.storage.delete(book.path);
-    final cover = book.coverPath;
+    final cover = services.scanner.coverFileOf(book);
     if (cover != null && await File(cover).exists()) await File(cover).delete();
     await services.db.deleteBook(book.id);
   } on FileSystemException catch (e) {

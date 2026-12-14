@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../../app_services.dart';
 import '../../data/database.dart';
 
 const List<Color> _placeholderColors = [
@@ -28,7 +29,7 @@ class BookCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final path = book.coverPath;
+    final path = ServicesScope.of(context).scanner.coverFileOf(book);
     final placeholder = _Placeholder(book: book);
     return ClipRRect(
       borderRadius: BorderRadius.circular(6),

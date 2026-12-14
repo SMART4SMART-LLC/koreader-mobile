@@ -114,6 +114,8 @@ class LibraryScanner {
   final AppDatabase db;
   final CreEngine engine;
   final FolderAccess storage;
+
+  /// Folder of the cover images. A cover file has the name of its book id.
   final String coversDir;
 
   /// Folder where the app keeps books opened with the file picker.
@@ -121,6 +123,13 @@ class LibraryScanner {
 
   final ValueNotifier<ScanProgress> progress = ValueNotifier(const ScanProgress());
   Future<void>? _running;
+
+  /// The cover image file of [book], or null when the book has none.
+  ///
+  /// The path is made from [coversDir] each time and not read from the
+  /// database: iOS can move the app's data folder when the app is updated,
+  /// so a full path saved before the update no longer points to the file.
+  String? coverFileOf(Book book) => book.coverPath == null ? null : '$coversDir/${book.id}';
 
   /// End of the last completed scan (null: none in this run of the app).
   DateTime? lastScan;
@@ -284,7 +293,8 @@ class LibraryScanner {
         series: Value(info.series),
         seriesNumber: Value(info.seriesNumber),
         description: Value(info.description),
-        coverPath: Value(info.hasCover ? coverPath : null),
+        // Only the file name: see [coverFileOf].
+        coverPath: Value(info.hasCover ? id : null),
       ),
     );
     return existing == null;

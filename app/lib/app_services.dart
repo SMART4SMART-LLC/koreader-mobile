@@ -8,6 +8,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'data/database.dart';
+import 'data/own_books_path.dart';
 import 'dict/dictionary_service.dart';
 import 'engine/cre_engine.dart';
 import 'engine/engine_assets.dart';
@@ -74,7 +75,12 @@ class AppServices {
   static const String _libraryKey = 'library_settings';
 
   static Future<AppServices> start() async {
+    final docs = await getApplicationDocumentsDirectory();
+    final booksDir = '${docs.path}/books';
+    // Before the first read of a book path.
+    OwnBooksPath.dir = booksDir;
     final db = AppDatabase();
+    await db.shortenOwnBookPaths();
     final paths = await prepareEngineData();
     final engine = await CreEngine.start(dataDir: paths.dataDir, cacheDir: paths.cacheDir);
     final settings = ReaderSettings.decode(await db.readPref(_settingsKey));
@@ -82,10 +88,8 @@ class AppServices {
     final kosync = await KoSyncService.create(db, deviceModel: await _deviceModel());
     // Send progress that was queued while offline.
     kosync.drainQueue().ignore();
-    final docs = await getApplicationDocumentsDirectory();
     final support = await getApplicationSupportDirectory();
     final temp = (await getTemporaryDirectory()).path;
-    final booksDir = '${docs.path}/books';
     await Directory(booksDir).create(recursive: true);
     final storage = FolderAccess(cacheDir: '$temp/folder-books', tempDir: temp);
     // Picked folders open before anything reads their files (iOS gives a

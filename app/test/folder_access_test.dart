@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:epub_reader/data/database.dart';
 import 'package:epub_reader/dict/dictionary_service.dart';
@@ -75,6 +76,9 @@ class _FakeTree {
 class _FakeEngine implements CreEngine {
   final List<String> read = [];
 
+  /// The books have a cover image.
+  bool covers = false;
+
   @override
   Future<BookFileInfo?> bookInfo(String path, String coverOut) async {
     read.add(path);
@@ -86,7 +90,7 @@ class _FakeEngine implements CreEngine {
       seriesNumber: 0,
       description: '',
       format: 'EPUB',
-      hasCover: false,
+      hasCover: covers,
     );
   }
 
@@ -285,6 +289,22 @@ void main() {
       expect(b.id, await partialMd5OfFile(f.path));
       expect(b.path, '$_tree/new.epub');
       expect(b.fileSize, 5);
+    });
+
+    test('a cover is found in the covers folder of this install', () async {
+      engine.covers = true;
+      await put('new.epub', 'fresh');
+      expect(await scanner.addFile('$_tree/new.epub'), isTrue);
+      var b = (await db.allBooks()).single;
+      expect(b.coverPath, b.id, reason: 'only the file name is saved');
+      expect(scanner.coverFileOf(b), '${temp.path}/covers/${b.id}');
+      // A row from an older version holds the full path of an earlier
+      // install (iOS moves the app's data folder on an update).
+      await db.saveScannedBook(BooksCompanion(id: Value(b.id), coverPath: Value('/old/install/covers/${b.id}')));
+      b = (await db.allBooks()).single;
+      expect(scanner.coverFileOf(b), '${temp.path}/covers/${b.id}');
+      await db.saveScannedBook(BooksCompanion(id: Value(b.id), coverPath: const Value(null)));
+      expect(scanner.coverFileOf((await db.allBooks()).single), isNull);
     });
   });
 }

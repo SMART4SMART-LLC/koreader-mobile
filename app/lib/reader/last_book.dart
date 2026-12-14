@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import '../data/database.dart';
+import '../data/own_books_path.dart';
 
 class LastOpenBook {
   LastOpenBook(this._db);
@@ -22,10 +23,11 @@ class LastOpenBook {
   /// only after the book opened, so a book that stops the app during the open
   /// is not opened again at the next start.
   Future<String?> take({Future<bool> Function(String location)? exists}) async {
-    final path = await _db.readPref(prefKey);
-    if (path == null) return null;
+    final saved = await _db.readPref(prefKey);
+    if (saved == null) return null;
     await _db.deletePref(prefKey);
-    if (path.isEmpty) return null;
+    if (saved.isEmpty) return null;
+    final path = OwnBooksPath.moved(saved) ?? OwnBooksPath.fromStored(saved);
     try {
       return await (exists ?? (p) => File(p).exists())(path) ? path : null;
     } on FileSystemException {
@@ -36,7 +38,7 @@ class LastOpenBook {
   /// The reader opened [path].
   Future<void> opened(String path) {
     _current = path;
-    return _db.writePref(prefKey, path);
+    return _db.writePref(prefKey, OwnBooksPath.toStored(path));
   }
 
   /// The reader closed [path] (the user went back). If the app closes while

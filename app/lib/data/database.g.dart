@@ -17,15 +17,14 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
-  static const VerificationMeta _pathMeta = const VerificationMeta('path');
   @override
-  late final GeneratedColumn<String> path = GeneratedColumn<String>(
+  late final GeneratedColumnWithTypeConverter<String, String> path = GeneratedColumn<String>(
     'path',
     aliasedName,
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: true,
-  );
+  ).withConverter<String>($BooksTable.$converterpath);
   static const VerificationMeta _titleMeta = const VerificationMeta('title');
   @override
   late final GeneratedColumn<String> title = GeneratedColumn<String>(
@@ -249,11 +248,6 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     } else if (isInserting) {
       context.missing(_idMeta);
     }
-    if (data.containsKey('path')) {
-      context.handle(_pathMeta, path.isAcceptableOrUnknown(data['path']!, _pathMeta));
-    } else if (isInserting) {
-      context.missing(_pathMeta);
-    }
     if (data.containsKey('title')) {
       context.handle(_titleMeta, title.isAcceptableOrUnknown(data['title']!, _titleMeta));
     }
@@ -323,7 +317,9 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
     return Book(
       id: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}id'])!,
-      path: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}path'])!,
+      path: $BooksTable.$converterpath.fromSql(
+        attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}path'])!,
+      ),
       title: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}title'])!,
       authors: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}authors'])!,
       format: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}format'])!,
@@ -350,11 +346,17 @@ class $BooksTable extends Books with TableInfo<$BooksTable, Book> {
   $BooksTable createAlias(String alias) {
     return $BooksTable(attachedDatabase, alias);
   }
+
+  static TypeConverter<String, String> $converterpath = const OwnBooksPathConverter();
 }
 
 class Book extends DataClass implements Insertable<Book> {
   /// KOReader partial MD5 of the file.
   final String id;
+
+  /// Location of the file. A book in the app's own books folder is saved
+  /// by its name in that folder (see [OwnBooksPath]); the app sees the full
+  /// path.
   final String path;
   final String title;
   final String authors;
@@ -372,7 +374,9 @@ class Book extends DataClass implements Insertable<Book> {
   final int seriesNumber;
   final String description;
 
-  /// Cover image file in app storage, or null when the book has none.
+  /// Not null when the book has a cover image. New rows hold the file
+  /// name, older rows a full path; neither is used as a path (the file is
+  /// found with LibraryScanner.coverFileOf).
   final String? coverPath;
 
   /// File size and modification time at the last scan. Null: never scanned.
@@ -420,7 +424,9 @@ class Book extends DataClass implements Insertable<Book> {
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<String>(id);
-    map['path'] = Variable<String>(path);
+    {
+      map['path'] = Variable<String>($BooksTable.$converterpath.toSql(path));
+    }
     map['title'] = Variable<String>(title);
     map['authors'] = Variable<String>(authors);
     map['format'] = Variable<String>(format);
@@ -867,7 +873,7 @@ class BooksCompanion extends UpdateCompanion<Book> {
       map['id'] = Variable<String>(id.value);
     }
     if (path.present) {
-      map['path'] = Variable<String>(path.value);
+      map['path'] = Variable<String>($BooksTable.$converterpath.toSql(path.value));
     }
     if (title.present) {
       map['title'] = Variable<String>(title.value);
@@ -2587,7 +2593,8 @@ class $$BooksTableFilterComposer extends Composer<_$AppDatabase, $BooksTable> {
   });
   ColumnFilters<String> get id => $composableBuilder(column: $table.id, builder: (column) => ColumnFilters(column));
 
-  ColumnFilters<String> get path => $composableBuilder(column: $table.path, builder: (column) => ColumnFilters(column));
+  ColumnWithTypeConverterFilters<String, String, String> get path =>
+      $composableBuilder(column: $table.path, builder: (column) => ColumnWithTypeConverterFilters(column));
 
   ColumnFilters<String> get title =>
       $composableBuilder(column: $table.title, builder: (column) => ColumnFilters(column));
@@ -2764,7 +2771,8 @@ class $$BooksTableAnnotationComposer extends Composer<_$AppDatabase, $BooksTable
   });
   GeneratedColumn<String> get id => $composableBuilder(column: $table.id, builder: (column) => column);
 
-  GeneratedColumn<String> get path => $composableBuilder(column: $table.path, builder: (column) => column);
+  GeneratedColumnWithTypeConverter<String, String> get path =>
+      $composableBuilder(column: $table.path, builder: (column) => column);
 
   GeneratedColumn<String> get title => $composableBuilder(column: $table.title, builder: (column) => column);
 
