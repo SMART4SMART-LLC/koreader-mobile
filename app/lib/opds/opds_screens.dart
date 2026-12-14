@@ -3,15 +3,14 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show PlatformException;
 import 'package:http_image_provider/http_image_provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../app_services.dart';
 import '../data/database.dart';
 import '../library/book_formats.dart';
 import '../library/folder_access.dart';
 import '../net/app_http.dart';
+import '../net/browser.dart';
 import '../reader/reader_screen.dart';
 import 'opds_client.dart';
 import 'opds_feed.dart';
@@ -247,20 +246,10 @@ class _OpdsFeedScreenState extends State<OpdsFeedScreen> {
     }
   }
 
-  /// Opens [url] in the default browser of the device. Only web addresses
-  /// are opened, never another scheme from the catalog data.
   Future<void> _openInBrowser(String url) async {
-    final uri = Uri.tryParse(url);
-    var opened = false;
-    if (uri != null && (uri.isScheme('http') || uri.isScheme('https'))) {
-      try {
-        opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } on PlatformException {
-        // Android: no app opens web addresses.
-      }
-    }
+    final opened = await openInBrowser(url);
     if (!opened && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No browser could open the page.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(kNoBrowserMessage)));
     }
   }
 
@@ -364,20 +353,7 @@ class _OpdsFeedScreenState extends State<OpdsFeedScreen> {
                   children: [
                     Text(_error!, textAlign: TextAlign.center),
                     if (_webPage case final page?) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        page,
-                        textAlign: TextAlign.center,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 16),
-                      FilledButton.icon(
-                        onPressed: () => _openInBrowser(page),
-                        icon: const Icon(Icons.open_in_browser),
-                        label: const Text('Open in browser'),
-                      ),
+                      ..._webPageOffer(context, page, () => _openInBrowser(page), textAlign: TextAlign.center),
                       const SizedBox(height: 8),
                       TextButton(onPressed: _load, child: const Text('Try again')),
                     ] else ...[
@@ -490,6 +466,20 @@ Widget _catalogImage(String url, Map<String, String> headers, {required int cach
 /// that the sheet can use (below the status bar and the drag handle).
 const double _sheetSize = 0.6;
 
+/// The address of a web page with a button that opens it in the browser.
+List<Widget> _webPageOffer(BuildContext context, String page, VoidCallback onOpen, {TextAlign? textAlign}) => [
+  const SizedBox(height: 8),
+  Text(
+    page,
+    textAlign: textAlign,
+    maxLines: 3,
+    overflow: TextOverflow.ellipsis,
+    style: Theme.of(context).textTheme.bodySmall,
+  ),
+  const SizedBox(height: 12),
+  FilledButton.icon(onPressed: onOpen, icon: const Icon(Icons.open_in_browser), label: const Text('Open in browser')),
+];
+
 class _BookSheet extends StatefulWidget {
   const _BookSheet({required this.catalog, required this.entry, required this.scrollController});
 
@@ -511,6 +501,9 @@ class _BookSheetState extends State<_BookSheet> {
   String? _status;
   String? _downloaded;
 
+  /// A web page that the server sent instead of the book.
+  String? _webPage;
+
   Future<void> _download(OpdsAcquisition acq) async {
     final services = ServicesScope.of(context);
     final library = services.library.value;
@@ -525,6 +518,7 @@ class _BookSheetState extends State<_BookSheet> {
     setState(() {
       _progress = 0;
       _status = 'Downloading...';
+      _webPage = null;
     });
     final client = OpdsClient(username: widget.catalog.username, password: widget.catalog.password);
     try {
@@ -558,6 +552,7 @@ class _BookSheetState extends State<_BookSheet> {
         setState(() {
           _progress = null;
           _status = e.message;
+          _webPage = e.webPage;
         });
       }
     } on FileSystemException catch (e) {
@@ -636,6 +631,12 @@ class _BookSheetState extends State<_BookSheet> {
               if (busy) LinearProgressIndicator(value: _progress),
               Text(_status!),
             ],
+            if (_webPage case final page? when !busy)
+              ..._webPageOffer(context, page, () async {
+                // A snack bar would show below the sheet.
+                final opened = await openInBrowser(page);
+                if (!opened && mounted) setState(() => _status = kNoBrowserMessage);
+              }),
             if (_downloaded != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),

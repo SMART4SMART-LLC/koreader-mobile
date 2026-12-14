@@ -147,6 +147,14 @@ class OpdsClient {
     void Function(int received, int? total)? onProgress,
   }) async {
     final res = await _get(acq.href);
+    // A book link that leads to a web page (ManyBooks sends its home page
+    // for its EPUB links) is not saved as the book. A book that the catalog
+    // lists as an HTML file is a web page on purpose.
+    if (_mimeType(res.headers['content-type']) == 'text/html' && acq.format?.label != 'HTML') {
+      // The page itself is not needed: stop the transfer.
+      await res.stream.listen(null).cancel();
+      throw OpdsException('The server sent a web page, not the book.', webPage: acq.href);
+    }
     final name = _fileName(res.headers['content-disposition'], fallbackName, acq);
     await Directory(folder).create(recursive: true);
     final target = await _unique(File('$folder/$name'));

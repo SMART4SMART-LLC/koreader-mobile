@@ -83,6 +83,10 @@ void main() {
           case '/broken':
             r.response.headers.contentType = ContentType('application', 'xml');
             r.response.write('<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>x</entry></feed>');
+          case '/moved':
+            // As ManyBooks: a book link that is sent on to the home page.
+            await r.response.redirect(Uri.parse('$base/html'), status: HttpStatus.movedPermanently);
+            return;
           case '/feed-as-html':
             r.response.headers.contentType = ContentType.html;
             r.response.write('$_head<entry><title>Only</title></entry></feed>');
@@ -113,6 +117,29 @@ void main() {
         throwsA(isA<OpdsException>().having((e) => e.webPage, 'webPage', isNull)),
       );
       c.close();
+    });
+
+    test('a book link that gives a web page saves nothing and gives the page address', () async {
+      final dir = await Directory.systemTemp.createTemp('opds');
+      final c = OpdsClient();
+      for (final path in ['/html', '/moved']) {
+        await expectLater(
+          c.download(OpdsAcquisition(href: '$base$path', type: 'application/epub+zip'), dir.path, 'Book'),
+          throwsA(
+            isA<OpdsException>()
+                .having((e) => e.message, 'message', 'The server sent a web page, not the book.')
+                .having((e) => e.webPage, 'webPage', '$base$path'),
+          ),
+        );
+      }
+      expect(dir.listSync(), isEmpty);
+      // A book that the catalog lists as an HTML file downloads.
+      for (final type in ['text/html', 'application/xhtml+xml']) {
+        final saved = await c.download(OpdsAcquisition(href: '$base/html', type: type), dir.path, 'Page');
+        expect(await File(saved).readAsString(), contains('A web page'));
+      }
+      c.close();
+      await dir.delete(recursive: true);
     });
 
     test('an XML page keeps the old messages, and a feed sent as a web page still opens', () async {
