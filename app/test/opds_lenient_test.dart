@@ -102,6 +102,19 @@ void main() {
       c.close();
     });
 
+    test('a web page gives its address, so the user can open it in the browser', () async {
+      final c = OpdsClient();
+      await expectLater(
+        c.fetchFeed('$base/html'),
+        throwsA(isA<OpdsException>().having((e) => e.webPage, 'webPage', '$base/html')),
+      );
+      await expectLater(
+        c.fetchFeed('$base/broken'),
+        throwsA(isA<OpdsException>().having((e) => e.webPage, 'webPage', isNull)),
+      );
+      c.close();
+    });
+
     test('an XML page keeps the old messages, and a feed sent as a web page still opens', () async {
       final c = OpdsClient();
       await expectLater(c.fetchFeed('$base/broken'), fails('The catalog sent a page with errors.'));

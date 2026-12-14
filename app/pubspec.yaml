@@ -54,6 +54,8 @@ dependencies:
   cronet_http: ^1.10.3
   cupertino_http: ^3.3.0
   http_image_provider: ^1.1.0
+  # A web page that a catalog sends instead of a catalog page opens in the browser.
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

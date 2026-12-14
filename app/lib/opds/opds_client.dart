@@ -10,10 +10,14 @@ import '../net/app_http.dart';
 import 'opds_feed.dart';
 
 class OpdsException implements Exception {
-  OpdsException(this.message, {this.status});
+  OpdsException(this.message, {this.status, this.webPage});
 
   final String message;
   final int? status;
+
+  /// The address of a web page that the server sent instead of a catalog
+  /// page. The user can open it in the browser.
+  final String? webPage;
 
   bool get needsLogin => status == 401;
 
@@ -115,7 +119,7 @@ class OpdsClient {
       // A link that only says it is a web page can lead to one (see the
       // lenient link rule in parseOpdsFeed), and so can a typed address.
       if (_mimeType(res.headers['content-type']) == 'text/html') {
-        throw OpdsException('The server sent a web page, not a catalog page.');
+        throw OpdsException('The server sent a web page, not a catalog page.', webPage: url);
       }
       throw OpdsException(e.message);
     }

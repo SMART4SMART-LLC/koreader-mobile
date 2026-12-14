@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:http_image_provider/http_image_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../app_services.dart';
 import '../data/database.dart';
@@ -172,6 +174,7 @@ class _OpdsFeedScreenState extends State<OpdsFeedScreen> {
   final List<OpdsEntry> _entries = [];
   String? _next;
   String? _error;
+  String? _webPage;
   bool _loading = true;
   bool _loadingMore = false;
 
@@ -187,6 +190,7 @@ class _OpdsFeedScreenState extends State<OpdsFeedScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _webPage = null;
     });
     final client = _client();
     try {
@@ -204,6 +208,7 @@ class _OpdsFeedScreenState extends State<OpdsFeedScreen> {
       if (!mounted) return;
       setState(() {
         _error = e.message;
+        _webPage = e.webPage;
         _loading = false;
       });
       if (e.needsLogin) await _askLogin();
@@ -225,10 +230,37 @@ class _OpdsFeedScreenState extends State<OpdsFeedScreen> {
         _next = feed.nextHref;
       });
     } on OpdsException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      final page = e.webPage;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            action: page == null
+                ? null
+                : SnackBarAction(label: 'Open in browser', onPressed: () => _openInBrowser(page)),
+          ),
+        );
+      }
     } finally {
       client.close();
       if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  /// Opens [url] in the default browser of the device. Only web addresses
+  /// are opened, never another scheme from the catalog data.
+  Future<void> _openInBrowser(String url) async {
+    final uri = Uri.tryParse(url);
+    var opened = false;
+    if (uri != null && (uri.isScheme('http') || uri.isScheme('https'))) {
+      try {
+        opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      } on PlatformException {
+        // Android: no app opens web addresses.
+      }
+    }
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No browser could open the page.')));
     }
   }
 
@@ -331,8 +363,27 @@ class _OpdsFeedScreenState extends State<OpdsFeedScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(_error!, textAlign: TextAlign.center),
-                    const SizedBox(height: 16),
-                    FilledButton(onPressed: _load, child: const Text('Try again')),
+                    if (_webPage case final page?) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        page,
+                        textAlign: TextAlign.center,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        onPressed: () => _openInBrowser(page),
+                        icon: const Icon(Icons.open_in_browser),
+                        label: const Text('Open in browser'),
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(onPressed: _load, child: const Text('Try again')),
+                    ] else ...[
+                      const SizedBox(height: 16),
+                      FilledButton(onPressed: _load, child: const Text('Try again')),
+                    ],
                   ],
                 ),
               ),
