@@ -1,4 +1,4 @@
-package com.arkhipenko.epub_reader
+package com.smart4smart.koreader
 
 // Folders from the system folder picker (Storage Access Framework), for
 // lib/library/folder_access.dart. A file in a picked folder (a document

@@ -5,6 +5,7 @@
 //   acquisition_rel  ^http://opds-spec.org/acquisition
 //   thumbnail_rel    http://opds-spec.org/image/thumbnail (and .../thumbnail)
 //   image_rel        http://opds-spec.org/image (and .../cover)
+import 'package:html/parser.dart' as html_parser;
 import 'package:xml/xml.dart';
 
 import '../library/book_formats.dart';
@@ -277,27 +278,63 @@ final RegExp _scriptOrStyle = RegExp(r'<(script|style)\b[^>]*>.*?</\1\s*>', case
 final RegExp _comment = RegExp(r'<!--.*?-->', dotAll: true);
 final RegExp _tag = RegExp(r'</?[A-Za-z!][^>]*>');
 
-String _stripOnce(String s) => s
-    // A script or a style sheet is not text: it goes with its body.
-    .replaceAll(_scriptOrStyle, '')
-    .replaceAll(_comment, '')
-    .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
-    .replaceAll(RegExp(r'</p>', caseSensitive: false), '\n\n')
-    .replaceAll(_tag, '')
-    .replaceAll('&nbsp;', ' ')
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll('&amp;', '&');
+/// The start or end tag of an element that a browser shows with space
+/// above and below it: it gives an empty line.
+final RegExp _paragraphTag = RegExp(r'</?(?:p|h[1-6]|blockquote)\b[^>]*>', caseSensitive: false);
+
+/// The start or end tag of another element that starts a new line.
+final RegExp _blockTag = RegExp(
+  r'</?(?:div|li|ul|ol|dl|dt|dd|tr|table|pre|section|article|header|footer|hr)\b[^>]*>',
+  caseSensitive: false,
+);
+
+// Marks for the two kinds of break while the tags are removed (Unicode
+// private use characters; they never leave [_stripOnce]).
+const String _lineMark = '\uE000';
+const String _paragraphMark = '\uE001';
+
+/// Tags next to each other and the source white space around them give
+/// one break, as in a browser: an empty line if one of them is a
+/// paragraph tag, else a new line.
+final RegExp _breakRun = RegExp('[ \\t\\r\\n]*[$_lineMark$_paragraphMark][$_lineMark$_paragraphMark \\t\\r\\n]*');
+
+/// Decodes all character references of HTML: the named ones (&mdash;,
+/// &eacute;), the numbered ones (&#34;, &#x2019;), the ones without the
+/// closing semicolon that browsers accept, and the old Windows numbers
+/// (&#150;). The HTML parser does this as a browser does. Each "<" is
+/// escaped first, so the parser sees only text and never a tag. A
+/// non-breaking space becomes a normal space.
+String _decodeReferences(String s) {
+  if (!s.contains('&')) return s;
+  final text = html_parser.parseFragment(s.replaceAll('<', '&lt;')).text ?? '';
+  return text.replaceAll('\u00A0', ' ');
+}
+
+String _stripOnce(String s) => _decodeReferences(
+  s
+      // A script or a style sheet is not text: it goes with its body.
+      .replaceAll(_scriptOrStyle, '')
+      .replaceAll(_comment, '')
+      .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+      .replaceAll(_paragraphTag, _paragraphMark)
+      .replaceAll(_blockTag, _lineMark)
+      .replaceAll(_tag, '')
+      .replaceAllMapped(_breakRun, (m) => m[0]!.contains(_paragraphMark) ? '\n\n' : '\n'),
+);
 
 /// Plain text from a description as the catalog wrote it (see
 /// [descriptionsAsText]). The first pass removes the real tags and decodes
 /// the text once. Escaped markup (Atom type "html", or markup that a
 /// catalog escaped a second time) is then tags, and a second pass removes
 /// it: the text of a description never shows tags or script source.
+/// Spaces at the start and end of each line go (the indent of the HTML
+/// source), and a run of spaces becomes one space.
 String stripHtml(String s) {
   var out = _stripOnce(s);
   if (_tag.hasMatch(out)) out = _stripOnce(out);
-  return out.replaceAll(RegExp(r'[ \t]+\n'), '\n').replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
+  return out
+      .replaceAll(RegExp(r'[ \t]+'), ' ')
+      .replaceAll(RegExp(r' ?\n ?'), '\n')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
 }

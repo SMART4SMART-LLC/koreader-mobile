@@ -1,4 +1,4 @@
-package com.arkhipenko.epub_reader
+package com.smart4smart.koreader
 
 import android.content.Intent
 import io.flutter.embedding.android.FlutterActivity

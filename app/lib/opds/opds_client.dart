@@ -3,7 +3,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:http/http.dart' as http;
+
 import '../library/book_formats.dart';
+import '../net/app_http.dart';
 import 'opds_feed.dart';
 
 class OpdsException implements Exception {
@@ -19,11 +22,13 @@ class OpdsException implements Exception {
 }
 
 class OpdsClient {
-  OpdsClient({this.username, this.password, HttpClient? http}) : _http = http ?? HttpClient();
+  /// [client] is closed by [close]. Without one the client of the app is
+  /// used (the system network stack on Android and iOS).
+  OpdsClient({this.username, this.password, http.Client? client}) : _http = client ?? newAppHttpClient();
 
   final String? username;
   final String? password;
-  final HttpClient _http;
+  final http.Client _http;
 
   static const Duration timeout = Duration(seconds: 20);
 
@@ -42,37 +47,61 @@ class OpdsClient {
 
   String? get authorization => basicAuth(username, password);
 
-  Future<HttpClientResponse> _get(String url, {String accept = '*/*'}) async {
+  Future<http.StreamedResponse> _get(String url, {String accept = '*/*'}) async {
+    // A request that does not answer in time is stopped, so that it does
+    // not stay open in the shared client.
+    final abort = Completer<void>();
     try {
-      _http.connectionTimeout = timeout;
-      final req = await _http.getUrl(Uri.parse(url)).timeout(timeout);
-      req.headers.set(HttpHeaders.acceptHeader, accept);
+      final req = http.AbortableRequest('GET', Uri.parse(url), abortTrigger: abort.future);
+      req.headers['Accept'] = accept;
       final auth = authorization;
-      if (auth != null) req.headers.set(HttpHeaders.authorizationHeader, auth);
-      final res = await req.close().timeout(timeout);
+      if (auth != null) req.headers['Authorization'] = auth;
+      final res = await _http.send(req).timeout(
+        timeout,
+        onTimeout: () {
+          abort.complete();
+          throw TimeoutException(null, timeout);
+        },
+      );
       if (res.statusCode == 401) {
-        await res.drain<void>();
+        await res.stream.drain<void>();
         throw OpdsException('The catalog needs a user name and password.', status: 401);
       }
       if (res.statusCode < 200 || res.statusCode >= 300) {
-        await res.drain<void>();
+        await res.stream.drain<void>();
         throw OpdsException('The catalog server returned HTTP ${res.statusCode}.', status: res.statusCode);
       }
       return res;
     } on TimeoutException {
       throw OpdsException('The catalog server did not answer in time.');
+    } on HandshakeException catch (e) {
+      // The Dart client (no system client on this device).
+      throw OpdsException('Secure connection to the catalog failed: ${e.message}');
+    } on http.ClientException catch (e) {
+      // Cronet names certificate and TLS errors ERR_CERT_... and ERR_SSL_...
+      if (e.message.contains('ERR_CERT') || e.message.contains('ERR_SSL')) {
+        throw OpdsException('Secure connection to the catalog failed: ${e.message}');
+      }
+      throw OpdsException('Cannot reach the catalog server: ${e.message}');
     } on SocketException catch (e) {
       throw OpdsException('Cannot reach the catalog server: ${e.message}');
-    } on HandshakeException catch (e) {
-      throw OpdsException('Secure connection to the catalog failed: ${e.message}');
     } on FormatException {
+      throw OpdsException('The catalog address is not valid.');
+    } on ArgumentError {
+      // An address without a scheme or host, for the system clients.
       throw OpdsException('The catalog address is not valid.');
     }
   }
 
-  Future<String> _readText(HttpClientResponse res) async {
-    final bytes = await res.fold<List<int>>(<int>[], (a, b) => a..addAll(b)).timeout(timeout);
-    return utf8.decode(bytes, allowMalformed: true);
+  Future<String> _readText(http.StreamedResponse res) async {
+    try {
+      final bytes = await res.stream.toBytes().timeout(timeout);
+      return utf8.decode(bytes, allowMalformed: true);
+    } on TimeoutException {
+      throw OpdsException('The catalog server did not answer in time.');
+    } on http.ClientException catch (e) {
+      throw OpdsException('The catalog server stopped sending: ${e.message}');
+    }
   }
 
   Future<String> _getText(String url, {String accept = '*/*'}) async => _readText(await _get(url, accept: accept));
@@ -85,7 +114,7 @@ class OpdsClient {
     } on OpdsParseException catch (e) {
       // A link that only says it is a web page can lead to one (see the
       // lenient link rule in parseOpdsFeed), and so can a typed address.
-      if (res.headers.contentType?.mimeType.toLowerCase() == 'text/html') {
+      if (_mimeType(res.headers['content-type']) == 'text/html') {
         throw OpdsException('The server sent a web page, not a catalog page.');
       }
       throw OpdsException(e.message);
@@ -114,15 +143,15 @@ class OpdsClient {
     void Function(int received, int? total)? onProgress,
   }) async {
     final res = await _get(acq.href);
-    final name = _fileName(res.headers.value('content-disposition'), fallbackName, acq);
+    final name = _fileName(res.headers['content-disposition'], fallbackName, acq);
     await Directory(folder).create(recursive: true);
     final target = await _unique(File('$folder/$name'));
     final part = File('${target.path}.part');
     final sink = part.openWrite();
     var received = 0;
-    final total = res.contentLength >= 0 ? res.contentLength : null;
+    final total = res.contentLength;
     try {
-      await for (final chunk in res.timeout(timeout)) {
+      await for (final chunk in res.stream.timeout(timeout)) {
         sink.add(chunk);
         received += chunk.length;
         onProgress?.call(received, total);
@@ -134,12 +163,20 @@ class OpdsClient {
       await sink.close();
       if (await part.exists()) await part.delete();
       throw OpdsException('The download stopped.');
+    } on http.ClientException catch (e) {
+      // The connection broke during the transfer.
+      await sink.close();
+      if (await part.exists()) await part.delete();
+      throw OpdsException('The download stopped: ${e.message}');
     } catch (_) {
       await sink.close();
       if (await part.exists()) await part.delete();
       rethrow;
     }
   }
+
+  /// The media type of a Content-Type value, without parameters, in lower case.
+  static String? _mimeType(String? contentType) => contentType?.split(';').first.trim().toLowerCase();
 
   static String _fileName(String? disposition, String fallback, OpdsAcquisition acq) {
     String? name;
@@ -176,5 +213,5 @@ class OpdsClient {
     }
   }
 
-  void close() => _http.close(force: true);
+  void close() => _http.close();
 }

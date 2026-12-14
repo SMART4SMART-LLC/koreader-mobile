@@ -3,11 +3,13 @@ import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import 'package:http_image_provider/http_image_provider.dart';
 
 import '../app_services.dart';
 import '../data/database.dart';
 import '../library/book_formats.dart';
 import '../library/folder_access.dart';
+import '../net/app_http.dart';
 import '../reader/reader_screen.dart';
 import 'opds_client.dart';
 import 'opds_feed.dart';
@@ -373,13 +375,7 @@ class _OpdsFeedScreenState extends State<OpdsFeedScreen> {
                       height: 60,
                       child: thumb == null
                           ? const Icon(Icons.menu_book)
-                          : Image.network(
-                              thumb,
-                              headers: headers,
-                              fit: BoxFit.cover,
-                              cacheWidth: 120,
-                              errorBuilder: (_, _, _) => const Icon(Icons.menu_book),
-                            ),
+                          : _catalogImage(thumb, headers, cacheWidth: 120, fallback: const Icon(Icons.menu_book)),
                     ),
                     title: Text(e.title, maxLines: 2, overflow: TextOverflow.ellipsis),
                     subtitle: Text(
@@ -393,8 +389,25 @@ class _OpdsFeedScreenState extends State<OpdsFeedScreen> {
                     onTap: () => showModalBottomSheet<void>(
                       context: context,
                       isScrollControlled: true,
+                      // The sheet stays below the status bar, so its drag
+                      // handle can be reached (on an iPhone the top edge
+                      // belongs to the system).
+                      useSafeArea: true,
                       showDragHandle: true,
-                      builder: (_) => _BookSheet(catalog: _catalog, entry: e),
+                      builder: (_) => DraggableScrollableSheet(
+                        expand: false,
+                        // It opens at 60 % of the height: the list stays
+                        // visible above it, and a tap there closes it. A drag
+                        // up makes it full height, then scrolls the summary.
+                        // A drag down with the text at its top makes it
+                        // smaller; at the minimum it closes (iPhone has no
+                        // back button). It snaps to 60 %, full or closed.
+                        initialChildSize: _sheetSize,
+                        minChildSize: 0.25,
+                        snap: true,
+                        snapSizes: const [_sheetSize],
+                        builder: (_, scroll) => _BookSheet(catalog: _catalog, entry: e, scrollController: scroll),
+                      ),
                     ),
                   );
                 },
@@ -404,17 +417,45 @@ class _OpdsFeedScreenState extends State<OpdsFeedScreen> {
   }
 }
 
+/// A cover or thumbnail of a catalog. It comes through the client of the
+/// app (the system network stack on Android and iOS), with the login of the
+/// catalog. [fallback] shows for an address that is not valid and when the
+/// image does not load.
+Widget _catalogImage(String url, Map<String, String> headers, {required int cacheWidth, required Widget fallback}) {
+  final uri = Uri.tryParse(url);
+  if (uri == null) return fallback;
+  return Image(
+    image: ResizeImage.resizeIfNeeded(
+      cacheWidth,
+      null,
+      HttpImageProvider(uri, headers: headers, client: imageHttpClient),
+    ),
+    fit: BoxFit.cover,
+    errorBuilder: (_, _, _) => fallback,
+  );
+}
+
+/// The height of the book sheet when it opens, as a part of the height
+/// that the sheet can use (below the status bar and the drag handle).
+const double _sheetSize = 0.6;
+
 class _BookSheet extends StatefulWidget {
-  const _BookSheet({required this.catalog, required this.entry});
+  const _BookSheet({required this.catalog, required this.entry, required this.scrollController});
 
   final OpdsCatalog catalog;
   final OpdsEntry entry;
+
+  /// The controller of the sheet: the content scrolls with it, so a drag
+  /// moves the sheet first and the text after.
+  final ScrollController scrollController;
 
   @override
   State<_BookSheet> createState() => _BookSheetState();
 }
 
 class _BookSheetState extends State<_BookSheet> {
+  // Made once: the sheet is built again at each download progress step.
+  late final String _summary = stripHtml(widget.entry.summary);
   double? _progress;
   String? _status;
   String? _downloaded;
@@ -488,6 +529,7 @@ class _BookSheetState extends State<_BookSheet> {
     final busy = _status == 'Downloading...';
     return SafeArea(
       child: SingleChildScrollView(
+        controller: widget.scrollController,
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -499,13 +541,7 @@ class _BookSheetState extends State<_BookSheet> {
                   SizedBox(
                     width: 96,
                     height: 144,
-                    child: Image.network(
-                      image,
-                      headers: headers,
-                      fit: BoxFit.cover,
-                      cacheWidth: 300,
-                      errorBuilder: (_, _, _) => const Icon(Icons.menu_book, size: 48),
-                    ),
+                    child: _catalogImage(image, headers, cacheWidth: 300, fallback: const Icon(Icons.menu_book, size: 48)),
                   ),
                 if (image != null) const SizedBox(width: 16),
                 Expanded(
@@ -519,10 +555,8 @@ class _BookSheetState extends State<_BookSheet> {
                 ),
               ],
             ),
-            if (e.summary.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(stripHtml(e.summary), maxLines: 12, overflow: TextOverflow.ellipsis),
-            ],
+            // The actions come before the summary: a long summary does not
+            // push them below the screen edge.
             const SizedBox(height: 16),
             Wrap(
               spacing: 8,
@@ -565,6 +599,11 @@ class _BookSheetState extends State<_BookSheet> {
                   },
                 ),
               ),
+            // The full summary, without a line limit: the sheet scrolls.
+            if (_summary.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              SelectableText(_summary),
+            ],
           ],
         ),
       ),

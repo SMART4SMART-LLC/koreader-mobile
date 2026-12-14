@@ -27,7 +27,7 @@ fun keyProperty(name: String): String =
 val isReleaseBuild = gradle.startParameter.taskNames.any { it.contains("Release") }
 
 android {
-    namespace = "com.arkhipenko.epub_reader"
+    namespace = "com.smart4smart.koreader"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 

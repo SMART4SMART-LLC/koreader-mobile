@@ -93,7 +93,7 @@ void main() {
             '<atom:content type="xhtml"><p>bad <br> tag</p></atom:content></atom:entry></atom:feed>',
         'http://h/',
       );
-      expect(stripHtml(prefixed.entries.single.summary), 'bad\n tag');
+      expect(stripHtml(prefixed.entries.single.summary), 'bad\ntag');
       expect(
         stripHtml(entry('<summary type="html">&lt;p&gt;Only a summary&lt;/p&gt;</summary>').summary),
         'Only a summary',
@@ -112,7 +112,7 @@ void main() {
         stripHtml(
           '<style>p { color: red }</style><p>Text</p><SCRIPT type="text/javascript">alert("x < y")</SCRIPT> end',
         ),
-        'Text\n\n end',
+        'Text\n\nend',
       );
     });
 
@@ -127,6 +127,48 @@ void main() {
     test('text with comparison signs stays', () {
       expect(stripHtml('1 &lt; 2 and 3 &gt; 2'), '1 < 2 and 3 > 2');
       expect(stripHtml('Tom &amp;amp; Jerry'), 'Tom &amp; Jerry');
+      expect(stripHtml('a <b and 1 < 2'), 'a <b and 1 < 2');
+      expect(stripHtml('a &lt;b and 1 &lt; 2'), 'a <b and 1 < 2');
+    });
+
+    test('all character references are decoded', () {
+      // Numbered: decimal, hex, without the closing semicolon.
+      expect(stripHtml('&#34;Hi,&#34; she said &#x201C;x&#X201D; &#34end'), '"Hi," she said \u201Cx\u201D "end');
+      // Named, as HTML defines them.
+      expect(
+        stripHtml('a &mdash; b &ndash; c &hellip; &rsquo;s &eacute;t&eacute; &copy; &apos;q&apos; &laquo;r&raquo;'),
+        'a \u2014 b \u2013 c \u2026 \u2019s \u00E9t\u00E9 \u00A9 \'q\' \u00ABr\u00BB',
+      );
+      // Old Windows numbers, as browsers show them.
+      expect(stripHtml('1990&#150;2000 &#147;q&#148;'), '1990\u20132000 \u201Cq\u201D');
+      // Out of range or zero: the replacement character, never the raw code.
+      expect(stripHtml('a&#1114112;b&#0;c'), 'a\uFFFDb\uFFFDc');
+      // A non-breaking space is a normal space; text that is no reference stays.
+      expect(stripHtml('A&nbsp;B AT&T x &unknown; y'), 'A B AT&T x &unknown; y');
+    });
+
+    test('a reference that the catalog escaped twice is decoded with the markup', () {
+      // The calibre-web form: HTML of the book record, escaped once more.
+      expect(
+        stripHtml('&lt;p&gt;&amp;#34;The Salamander,&amp;#34; he said&lt;/p&gt;'),
+        '"The Salamander," he said',
+      );
+      expect(stripHtml('&lt;p&gt;Tom &amp;amp; Jerry&lt;/p&gt;'), 'Tom & Jerry');
+    });
+
+    test('block elements start a new line, paragraphs and headings an empty line, and the source indent goes', () {
+      expect(
+        stripHtml(
+          '<div>\n    TAGS: Fiction\n</div>\n<div>   SERIES: Honor [9]</div>'
+          '<h3>Amazon.com Review</h3>&#34;Why?&#34; muses Hamish.'
+          '<p>Next   paragraph.</p><h3>From Wikipedia</h3>Ashes of Victory'
+          '<ul><li>one</li><li>two</li></ul>end',
+        ),
+        'TAGS: Fiction\nSERIES: Honor [9]\n\nAmazon.com Review\n\n"Why?" muses Hamish.\n\n'
+        'Next paragraph.\n\nFrom Wikipedia\n\nAshes of Victory\none\ntwo\nend',
+      );
+      // Elements whose names only start like a block element are inline.
+      expect(stripHtml('a<link href="x">b<param>c<track>d'), 'abcd');
     });
   });
 

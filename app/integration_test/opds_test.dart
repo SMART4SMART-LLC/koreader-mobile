@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:epub_reader/app_services.dart';
+import 'package:epub_reader/net/app_http.dart';
 import 'package:epub_reader/opds/opds_screens.dart';
 import 'package:epub_reader/reader/widgets/reader_footer.dart';
 import 'package:flutter/material.dart';
@@ -25,10 +26,12 @@ void main() {
   testWidgets('Project Gutenberg: search, book page, sheet, download, open', (tester) async {
     // Does the live page still have the defect? If not, this run shows
     // only that a valid page works; the unit test fixtures carry the proof.
-    final http = HttpClient();
-    final req = await http.getUrl(Uri.parse('https://www.gutenberg.org/ebooks/174.opds'));
-    final res = await req.close();
-    final raw = await res.transform(utf8.decoder).join();
+    // The request goes through the client of the app, as the screens do:
+    // on Android 13 the Dart client refuses the Gutenberg certificate chain.
+    // ignore: avoid_print
+    print('HTTP client of the app: $appHttpStack');
+    final http = newAppHttpClient();
+    final raw = utf8.decode((await http.get(Uri.parse('https://www.gutenberg.org/ebooks/174.opds'))).bodyBytes);
     http.close();
     var defect = false;
     try {
@@ -119,13 +122,69 @@ void main() {
     // The sheet slides up. A tap before it stops hits the barrier behind
     // it, and the sheet closes.
     await frames(1);
-    final summary = tester.widget<Text>(textWith('This edition').first).data!;
+    // The summary is selectable text without a line limit, below the
+    // Download buttons.
+    final summaryFinder = find
+        .byWidgetPredicate(
+          (w) => w is SelectableText && (w.data ?? '').contains('This edition'),
+          description: 'selectable summary',
+        )
+        .first;
+    final summaryWidget = tester.widget<SelectableText>(summaryFinder);
+    expect(summaryWidget.maxLines, isNull, reason: 'the summary has a line limit');
+    expect(
+      tester.getTopLeft(textWith('Download EPUB').first).dy,
+      lessThan(tester.getTopLeft(summaryFinder).dy),
+      reason: 'the Download buttons are not above the summary',
+    );
+    final summary = summaryWidget.data!;
     // ignore: avoid_print
     print('OPDS sheet summary: ${summary.replaceAll('\n', ' | ')}');
     for (final bad in ['<', '>', 'function(', 'window.open', 'addEventListener', '<script']) {
       expect(summary, isNot(contains(bad)), reason: 'the summary shows "$bad"');
     }
     expect(summary, contains('Oscar Wilde'));
+    // The sheet opens at part of the height: the list shows above it.
+    final screen = tester.getSize(find.byType(MaterialApp));
+    double sheetTop() => tester.getTopLeft(find.byType(DraggableScrollableSheet)).dy;
+    final openTop = sheetTop();
+    // ignore: avoid_print
+    print('OPDS sheet top when it opens: $openTop of ${screen.height}');
+    expect(openTop, greaterThan(screen.height * 0.25), reason: 'the sheet opens at full height');
+
+    // A drag up that starts on the summary makes the sheet full height (the
+    // selectable text does not keep the drag); then a drag scrolls the text.
+    Offset onSummary() => tester.getTopLeft(summaryFinder) + const Offset(40, 10);
+    await tester.dragFrom(onSummary(), const Offset(0, -600));
+    await frames(1);
+    final fullTop = sheetTop();
+    expect(fullTop, lessThan(openTop - 100), reason: 'a drag up does not make the sheet taller');
+    final sheetScroll = tester.state<ScrollableState>(
+      find.ancestor(of: summaryFinder, matching: find.byType(Scrollable)).first,
+    );
+    final extent = sheetScroll.position.maxScrollExtent;
+    // ignore: avoid_print
+    print('OPDS sheet top at full height: $fullTop, scroll extent: $extent');
+    if (extent > 0) {
+      await tester.dragFrom(onSummary(), const Offset(0, -200));
+      await frames(1);
+      expect(sheetScroll.position.pixels, greaterThan(0), reason: 'a drag on the summary does not scroll the text');
+      sheetScroll.position.jumpTo(0);
+      await frames(1);
+    }
+
+    // Two ways out without a back button (iPhone): a drag down with the
+    // text at its top, and a tap on the list above the sheet.
+    await tester.dragFrom(onSummary(), Offset(0, screen.height * 0.8));
+    await until(() => !shows(textWith('Download EPUB')), 'the sheet closes after a drag down');
+    await tester.tap(bookTile.first);
+    await until(() => shows(textWith('Download EPUB')), 'the book sheet again');
+    await frames(1);
+    await tester.tapAt(Offset(screen.width / 2, sheetTop() / 2));
+    await until(() => !shows(textWith('Download EPUB')), 'the sheet closes after a tap above it');
+    await tester.tap(bookTile.first);
+    await until(() => shows(textWith('Download EPUB')), 'the book sheet a third time');
+    await frames(1);
     if (hold > 0) {
       await frames(4); // the cover arrives over the network
       // ignore: avoid_print
