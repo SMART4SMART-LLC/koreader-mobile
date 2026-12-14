@@ -16,6 +16,9 @@ native/out/
 app/android/app/src/main/jniLibs/x86_64/
 app/ios/CreEngine/iphonesimulator/
 
+# Release packages of build-release.sh
+dist/
+
 # Editors and OS files
 .vscode/
 .idea/
