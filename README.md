@@ -222,6 +222,34 @@ need no native build. The simulator library is not in git; for simulator runs, r
 `SDKS=iphonesimulator`. After an engine change, run step 2 again and commit these files. Without the
 library, the Xcode build stops with "Build input file cannot be found" for `libcre_ffi.a`.
 
+### Release packages
+
+`./build-release.sh` (in the repository folder, on the Mac) builds the signed packages for the
+stores. It does not build the engine libraries; it uses the ones in git.
+
+- Android: the app bundle for Google Play and an APK, signed with the upload key.
+- iOS: the IPA for App Store Connect, signed for App Store distribution (automatic signing; Xcode
+  must be signed in to the team of the project).
+
+`./build-release.sh android` or `./build-release.sh ios` builds one platform only.
+
+Before the build, the script stops if the work tree has changes that are not committed
+(`ALLOW_DIRTY=1` permits them). If `app/android/key.properties` is not there, it copies it from
+the `_keys` folder of the repository (`KEYS_DIR` selects another folder). If both files are there
+and are not the same, it stops.
+
+After the build, it checks the packages and stops at the first error:
+
+- The APK and the bundle have the upload key certificate (`UPLOAD_KEY_SHA256`), the application id,
+  the version of `app/pubspec.yaml`, only `arm64-v8a`, and the engine library.
+- The IPA has an Apple Distribution signature, an App Store provisioning profile (no device list),
+  the bundle id and version, and one exported `cre_` function for each function in
+  `native/src/cre_ffi.h`.
+
+The packages go to `dist/<version>/` (git ignores it) with a `SHA256SUMS` file. The Xcode archive,
+with the debug symbols, stays in `app/build/ios/archive/Runner.xcarchive`. The script does not upload.
+Upload the IPA with Transporter or the Xcode Organizer, and the bundle in the Google Play Console.
+
 ## Tests
 
 - `flutter test` in `app/` checks the KOReader document fingerprint (partial MD5) against
